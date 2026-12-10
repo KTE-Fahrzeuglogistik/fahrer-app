@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  :root { --blau:#1d4f91; --hell:#eef3fa; --gruen:#1f8a4c; --rot:#c0392b; --grau:#6b7280; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; background:#f5f6f8; color:#1f2937; font-size:17px; }
+  header { background:var(--blau); color:#fff; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  header b { font-size:18px; }
+  header button { background:transparent; border:1px solid rgba(255,255,255,.6); color:#fff; padding:6px 10px; border-radius:8px; font-size:14px; }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  .karte { background:#fff; border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin:4px 0 14px; font-size:21px; }
+  h3 { margin:0 0 10px; font-size:17px; color:var(--blau); }
+  label { display:block; font-weight:600; margin:12px 0 6px; font-size:15px; }
+  label .pflicht { color:var(--rot); }
+  input, select, textarea { width:100%; font-size:17px; padding:12px; border:1px solid #cfd5dd; border-radius:10px; background:#fff; font-family:inherit; }
+  textarea { min-height:80px; }
+  .knopf { display:block; width:100%; padding:15px; font-size:18px; font-weight:700; border:0; border-radius:12px; background:var(--blau); color:#fff; margin-top:16px; }
+  .knopf.zweit { background:#fff; color:var(--blau); border:2px solid var(--blau); }
+  .knopf.gruen { background:var(--gruen); }
+  .knopf:disabled { opacity:.5; }
+  .wahl { display:flex; gap:8px; flex-wrap:wrap; }
+  .wahl button { flex:1; min-width:30%; padding:12px 8px; border:2px solid #cfd5dd; background:#fff; border-radius:10px; font-size:16px; }
+  .wahl button.an { border-color:var(--blau); background:var(--hell); font-weight:700; color:var(--blau); }
+  .auftrag { border-left:6px solid var(--blau); }
+  .auftrag.unterwegs { border-left-color:#e67e22; }
+  .marke { display:inline-block; font-size:13px; padding:3px 8px; border-radius:20px; background:var(--hell); color:var(--blau); font-weight:600; }
+  .marke.unterwegs { background:#fdebd8; color:#a85a12; }
+  .klein { color:var(--grau); font-size:14px; }
+  .fehler { background:#fdecea; color:var(--rot); padding:12px; border-radius:10px; margin:10px 0; display:none; }
+  .foto { border:1px dashed #b7c0cc; border-radius:12px; padding:10px; margin:8px 0; display:flex; align-items:center; gap:10px; }
+  .foto .info { flex:1; }
+  .foto .info b { display:block; font-size:15px; }
+  .foto .vorschau { display:flex; gap:4px; flex-wrap:wrap; margin-top:6px; }
+  .foto .vorschau img { width:52px; height:52px; object-fit:cover; border-radius:6px; }
+  .foto label.btn { margin:0; background:var(--blau); color:#fff; padding:10px 12px; border-radius:10px; font-size:15px; white-space:nowrap; }
+  .foto.ok { border-style:solid; border-color:var(--gruen); background:#f0faf4; }
+  .foto input[type=file] { display:none; }
+  .zeile { display:flex; gap:10px; } .zeile > div { flex:1; }
+  .lade { position:fixed; inset:0; background:rgba(255,255,255,.8); display:none; align-items:center; justify-content:center; z-index:20; font-weight:700; color:var(--blau); flex-direction:column; gap:12px; }
+  .kreis { width:42px; height:42px; border:5px solid var(--hell); border-top-color:var(--blau); border-radius:50%; animation:dreh 1s linear infinite; }
+  @keyframes dreh { to { transform:rotate(360deg); } }
+  .versteckt { display:none !important; }
+  .erfolg { text-align:center; padding:30px 10px; } .erfolg .gross { font-size:60px; }
+</style>
+</head>
+<body>
+<header><b>KTE Fahrer-App</b><button id="abmeldenBtn" class="versteckt" onclick="abmelden()">Abmelden</button></header>
+<main id="app"></main>
+<div class="lade" id="lade"><div class="kreis"></div><div id="ladeText">Bitte warten…</div></div>
+
+<script>
+var S = { token: localStorage.getItem('kte_token') || '', name: localStorage.getItem('kte_name') || '', auftraege: [], aktuell: null, fotos: {}, offen: 0 };
+var app = document.getElementById('app');
+
+/* ---------- Server-Aufruf ---------- */
+var API_URL = 'https://script.google.com/macros/s/AKfycbxUsjcFePaf85K3-tvHBZ8OxqnWgh2ZiysmeYPdXRUrWOsPoaM76dhgxaHNJlkGy5Fa/exec';
+function server(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  function fehlerText(msg) {
+    msg = String(msg || 'Unbekannter Fehler');
+    if (msg.indexOf('ABGEMELDET') >= 0) { abmeldenLokal(); return 'Bitte neu anmelden.'; }
+    return msg.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '');
+  }
+  // Innerhalb von Google Apps Script direkt aufrufen, sonst über die Schnittstelle
+  if (typeof google !== 'undefined' && google.script && google.script.run) {
+    return new Promise(function (ok, nein) {
+      var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { nein(new Error(fehlerText(e && e.message || e))); });
+      r[fn].apply(r, args);
+    });
+  }
+  return fetch(API_URL, { method: 'POST', credentials: 'omit', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
+    .catch(function () { throw new Error('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.'); })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (!d.ok) throw new Error(fehlerText(d.fehler)); return d.ergebnis; });
+}
+function laden(an, text) { document.getElementById('lade').style.display = an ? 'flex' : 'none'; document.getElementById('ladeText').textContent = text || 'Bitte warten…'; }
+function fehler(e) { laden(false); var f = document.getElementById('fehler'); if (f) { f.textContent = e.message || e; f.style.display = 'block'; f.scrollIntoView({ behavior: 'smooth', block: 'center' }); } else alert(e.message || e); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function jetztLokal() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+function wert(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
+
+/* ---------- Anmeldung ---------- */
+function zeigeAnmeldung() {
+  document.getElementById('abmeldenBtn').classList.add('versteckt');
+  app.innerHTML = '<div class="karte"><h2>Anmelden</h2>' +
+    '<label>Benutzername</label><input id="ben" autocapitalize="none" autocomplete="username">' +
+    '<label>Passwort</label><input id="pw" type="password" autocomplete="current-password">' +
+    '<div class="fehler" id="fehler"></div>' +
+    '<button class="knopf" onclick="anmelden()">Anmelden</button></div>';
+  document.getElementById('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') anmelden(); });
+}
+function anmelden() {
+  laden(true, 'Anmelden…');
+  server('anmelden', wert('ben'), document.getElementById('pw').value).then(function (r) {
+    S.token = r.token; S.name = r.name;
+    localStorage.setItem('kte_token', r.token); localStorage.setItem('kte_name', r.name);
+    zeigeListe();
+  }).catch(fehler);
+}
+function abmeldenLokal() { localStorage.removeItem('kte_token'); localStorage.removeItem('kte_name'); S.token = ''; zeigeAnmeldung(); }
+function abmelden() { if (!confirm('Wirklich abmelden?')) return; server('abmelden', S.token).catch(function () {}); abmeldenLokal(); }
+
+/* ---------- Auftragsliste ---------- */
+function zeigeListe() {
+  document.getElementById('abmeldenBtn').classList.remove('versteckt');
+  laden(true, 'Aufträge laden…');
+  server('meineAuftraege', S.token).then(function (r) {
+    laden(false);
+    S.auftraege = r.auftraege;
+    var h = '<h2>Hallo ' + esc(r.name) + '</h2>';
+    var meine = r.auftraege.filter(function (a) { return !a.frei; });
+    var freie = r.auftraege.filter(function (a) { return a.frei; });
+    if (!meine.length) h += '<div class="karte klein">Ihnen ist gerade kein Auftrag zugeteilt.</div>';
+    meine.forEach(function (a) { h += auftragKarte(a); });
+    if (freie.length) { h += '<h3 style="margin-top:20px">Offene Aufträge ohne Fahrer</h3>'; freie.forEach(function (a) { h += auftragKarte(a); }); }
+    h += '<button class="knopf zweit" onclick="zeigeNeu()">+ Fahrt ohne Auftrag starten</button>';
+    h += '<button class="knopf zweit" onclick="zeigeListe()">↻ Aktualisieren</button>';
+    app.innerHTML = h;
+  }).catch(function (e) { laden(false); if (S.token) app.innerHTML = '<div class="karte"><div class="fehler" style="display:block">' + esc(e.message) + '</div><button class="knopf" onclick="zeigeListe()">Nochmal versuchen</button></div>'; });
+}
+function auftragKarte(a) {
+  var knopf = a.status === 'unterwegs'
+    ? '<button class="knopf gruen" onclick="zeigeAbgabe(\'' + esc(a.id) + '\')">Fahrzeug abgeben</button>'
+    : '<button class="knopf" onclick="zeigeAbholung(\'' + esc(a.id) + '\')">Fahrzeug abholen</button>';
+  return '<div class="karte auftrag ' + a.status + '"><span class="marke ' + a.status + '">' + esc(a.status) + '</span>' +
+    '<h3 style="margin:8px 0 4px;color:#1f2937">' + esc(a.kennzeichen || 'Kennzeichen noch offen') + (a.fahrzeug ? ' · ' + esc(a.fahrzeug) : '') + '</h3>' +
+    '<div class="klein">Von: ' + esc(a.abholort || '–') + '<br>Nach: ' + esc(a.abgabeort || '–') +
+    (a.geplant ? '<br>Geplant: ' + esc(a.geplant) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' : '') + '</div>' + knopf + '</div>';
+}
+function finde(id) { return S.auftraege.filter(function (a) { return a.id === id; })[0]; }
+
+/* ---------- Fahrt ohne Auftrag ---------- */
+function zeigeNeu() {
+  app.innerHTML = '<div class="karte"><h2>Neue Fahrt</h2><p class="klein">Das Büro ergänzt später die Auftragsnummer.</p>' +
+    '<label>Kennzeichen</label><input id="kz" autocapitalize="characters" placeholder="z. B. M-AB 1234">' +
+    '<label>Fahrzeug (Marke/Modell)</label><input id="fz" placeholder="z. B. VW Golf">' +
+    '<label>Abholort</label><input id="ao"><label>Abgabeort</label><input id="go">' +
+    '<div class="fehler" id="fehler"></div>' +
+    '<button class="knopf" onclick="neuAnlegen()">Weiter zur Abholung</button>' +
+    '<button class="knopf zweit" onclick="zeigeListe()">Zurück</button></div>';
+}
+function neuAnlegen() {
+  laden(true, 'Fahrt anlegen…');
+  server('neuerAuftrag', S.token, { kennzeichen: wert('kz'), fahrzeug: wert('fz'), abholort: wert('ao'), abgabeort: wert('go') }).then(function (id) {
+    laden(false);
+    S.auftraege.push({ id: id, kennzeichen: wert('kz').toUpperCase(), fahrzeug: wert('fz'), abholort: wert('ao'), abgabeort: wert('go'), status: 'geplant' });
+    zeigeAbholung(id);
+  }).catch(fehler);
+}
+
+/* ---------- Bausteine ---------- */
+function wahl(id, optionen) {
+  return '<div class="wahl" id="' + id + '" data-wert="">' + optionen.map(function (o) {
+    return '<button type="button" onclick="waehle(\'' + id + '\',this)" data-w="' + esc(o) + '">' + esc(o) + '</button>';
+  }).join('') + '</div>';
+}
+function waehle(id, btn) {
+  var box = document.getElementById(id);
+  [].forEach.call(box.children, function (b) { b.classList.remove('an'); });
+  btn.classList.add('an'); box.setAttribute('data-wert', btn.getAttribute('data-w'));
+  if (box.onwahl) box.onwahl(btn.getAttribute('data-w'));
+}
+function gewaehlt(id) { var b = document.getElementById(id); return b ? b.getAttribute('data-wert') : ''; }
+
+function energieFeld(p) {
+  return '<label>Tank- bzw. Akkustand <span class="pflicht">*</span></label>' + wahl(p + 'Art', ['Tank', 'Akku (Elektro)']) +
+    '<div id="' + p + 'TankBox" class="versteckt" style="margin-top:8px">' + wahl(p + 'Tank', ['Reserve', '1/4', '1/2', '3/4', 'Voll']) + '</div>' +
+    '<div id="' + p + 'AkkuBox" class="versteckt" style="margin-top:8px"><input id="' + p + 'Akku" type="number" inputmode="numeric" min="0" max="100" placeholder="Akku in Prozent, z. B. 80"></div>';
+}
+function energieAktivieren(p) {
+  document.getElementById(p + 'Art').onwahl = function (w) {
+    document.getElementById(p + 'TankBox').classList.toggle('versteckt', w !== 'Tank');
+    document.getElementById(p + 'AkkuBox').classList.toggle('versteckt', w === 'Tank');
+  };
+}
+function energieWert(p) {
+  var art = gewaehlt(p + 'Art');
+  if (art === 'Tank') return gewaehlt(p + 'Tank') ? 'Tank ' + gewaehlt(p + 'Tank') : '';
+  if (art) return wert(p + 'Akku') ? 'Akku ' + wert(p + 'Akku') + ' %' : '';
+  return '';
+}
+
+function fotoFeld(key, titel, pflicht, mehrere) {
+  S.fotos[key] = { anzahl: 0, pflicht: pflicht, titel: titel };
+  return '<div class="foto" id="f_' + key + '"><div class="info"><b>' + esc(titel) + (pflicht ? ' <span style="color:#c0392b">*</span>' : '') + '</b>' +
+    '<span class="klein" id="fs_' + key + '">' + (mehrere ? 'Mehrere Fotos möglich' : 'Noch kein Foto') + '</span><div class="vorschau" id="fv_' + key + '"></div></div>' +
+    '<label class="btn" for="fi_' + key + '">📷 Foto</label><input type="file" accept="image/*" id="fi_' + key + '"' + (mehrere ? ' multiple' : '') +
+    ' onchange="fotosGewaehlt(\'' + key + '\',this)"></div>';
+}
+function fotosGewaehlt(key, input) {
+  var dateien = [].slice.call(input.files || []);
+  input.value = '';
+  dateien.forEach(function (datei) { fotoSenden(key, datei); });
+}
+function fotoSenden(key, datei) {
+  var f = S.fotos[key]; var status = document.getElementById('fs_' + key);
+  S.offen++; status.textContent = 'Wird hochgeladen…';
+  verkleinern(datei).then(function (dataUrl) {
+    return server('fotoHochladen', S.token, S.aktuell.id, f.titel, dataUrl).then(function () {
+      f.anzahl++; S.offen--;
+      var img = document.createElement('img'); img.src = dataUrl;
+      document.getElementById('fv_' + key).appendChild(img);
+      document.getElementById('f_' + key).classList.add('ok');
+      status.textContent = '✓ ' + f.anzahl + ' Foto' + (f.anzahl > 1 ? 's' : '') + ' gespeichert';
+    });
+  }).catch(function (e) { S.offen--; status.textContent = '⚠ Fehler: ' + e.message + ' – bitte nochmal'; });
+}
+function verkleinern(datei) {
+  return new Promise(function (ok, nein) {
+    var leser = new FileReader();
+    leser.onerror = function () { nein(new Error('Foto konnte nicht gelesen werden')); };
+    leser.onload = function () {
+      var img = new Image();
+      img.onerror = function () { nein(new Error('Bildformat nicht lesbar')); };
+      img.onload = function () {
+        var max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
+        var c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        ok(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.src = leser.result;
+    };
+    leser.readAsDataURL(datei);
+  });
+}
+function fotosPruefen() {
+  if (S.offen > 0) throw new Error('Bitte warten, bis alle Fotos hochgeladen sind.');
+  var fehlt = Object.keys(S.fotos).filter(function (k) { return S.fotos[k].pflicht && !S.fotos[k].anzahl; })
+    .map(function (k) { return S.fotos[k].titel; });
+  if (fehlt.length) throw new Error('Es fehlen noch Fotos: ' + fehlt.join(', '));
+}
+function pflichtFotos(p) {
+  return fotoFeld(p + 'vorne', 'Vorne', true) + fotoFeld(p + 'hinten', 'Hinten', true) +
+    fotoFeld(p + 'links', 'Linke Seite', true) + fotoFeld(p + 'rechts', 'Rechte Seite', true) +
+    fotoFeld(p + 'innen', 'Innenraum', true) + fotoFeld(p + 'tacho', 'Tacho (Kilometerstand)', true) +
+    fotoFeld(p + 'schaden', 'Schäden (falls vorhanden)', false, true);
+}
+
+/* ---------- Abholung ---------- */
+function zeigeAbholung(id) {
+  var a = finde(id); S.aktuell = a; S.fotos = {}; S.offen = 0;
+  app.innerHTML = '<div class="karte"><h2>Abholung</h2><p class="klein">Felder mit <span style="color:#c0392b">*</span> sind Pflicht.</p>' +
+    '<label>Kennzeichen <span class="pflicht">*</span></label><input id="kz" autocapitalize="characters" value="' + esc(a.kennzeichen) + '">' +
+    '<label>Abholort</label><input id="ao" value="' + esc(a.abholort) + '">' +
+    '<label>Abgabeort</label><input id="go" value="' + esc(a.abgabeort) + '">' +
+    '<label>Datum und Uhrzeit der Abholung <span class="pflicht">*</span></label><input id="zeit" type="datetime-local" value="' + jetztLokal() + '"></div>' +
+    '<div class="karte"><h3>Fahrzeugzustand</h3>' +
+    '<label>Kilometerstand <span class="pflicht">*</span></label><input id="km" type="number" inputmode="numeric" placeholder="z. B. 23456">' +
+    energieFeld('ab') +
+    '<label>Sauber oder schmutzig? <span class="pflicht">*</span></label>' + wahl('zustand', ['Sauber', 'Leicht schmutzig', 'Stark schmutzig']) +
+    '<label>Warnleuchten im Cockpit? <span class="pflicht">*</span></label>' + wahl('warn', ['Keine', 'Ja']) +
+    '<div id="warnBox" class="versteckt"><input id="warnText" placeholder="Welche? z. B. Motorkontrolle, Reifendruck" style="margin-top:8px">' + fotoFeld('warnfoto', 'Foto der Warnleuchte', false) + '</div></div>' +
+    '<div class="karte"><h3>Zubehör</h3>' +
+    '<label>Anzahl Schlüssel <span class="pflicht">*</span></label>' + wahl('schl', ['1', '2', '3']) +
+    '<label>Fahrzeugschein dabei?</label>' + wahl('schein', ['Ja', 'Nein']) +
+    '<label>Ladekabel dabei?</label>' + wahl('kabel', ['Ja', 'Nein', 'Kein E-Auto']) +
+    '<label>Reifen</label>' + wahl('reifen', ['Sommer', 'Winter', 'Ganzjahr']) + '</div>' +
+    '<div class="karte"><h3>Fotos bei Abholung</h3>' + pflichtFotos('ab_') + '</div>' +
+    '<div class="karte"><label>Bemerkungen</label><textarea id="bem" placeholder="Alles, was auffällt"></textarea>' +
+    '<div class="fehler" id="fehler"></div>' +
+    '<button class="knopf" onclick="abholungSenden()">Abholung speichern ✓</button>' +
+    '<button class="knopf zweit" onclick="zurueck()">Abbrechen</button></div>';
+  energieAktivieren('ab');
+  document.getElementById('warn').onwahl = function (w) { document.getElementById('warnBox').classList.toggle('versteckt', w !== 'Ja'); };
+  window.scrollTo(0, 0);
+}
+function abholungSenden() {
+  document.getElementById('fehler').style.display = 'none';
+  try {
+    if (!wert('kz')) throw new Error('Bitte das Kennzeichen eintragen.');
+    if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
+    if (!energieWert('ab')) throw new Error('Bitte den Tank- bzw. Akkustand angeben.');
+    if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
+    if (!gewaehlt('warn')) throw new Error('Bitte die Warnleuchten angeben.');
+    if (gewaehlt('warn') === 'Ja' && !wert('warnText')) throw new Error('Bitte schreiben, welche Warnleuchte an ist.');
+    if (!gewaehlt('schl')) throw new Error('Bitte die Anzahl der Schlüssel angeben.');
+    fotosPruefen();
+  } catch (e) { return fehler(e); }
+  laden(true, 'Speichern…');
+  server('abholungSpeichern', S.token, S.aktuell.id, {
+    kennzeichen: wert('kz'), abholort: wert('ao'), abgabeort: wert('go'),
+    zeit: new Date(wert('zeit')).getTime(), km: wert('km'), energie: energieWert('ab'), zustand: gewaehlt('zustand'),
+    warnleuchten: gewaehlt('warn') === 'Ja' ? 'Ja: ' + wert('warnText') : 'Keine',
+    schluessel: gewaehlt('schl'), fahrzeugschein: gewaehlt('schein'), ladekabel: gewaehlt('kabel'), reifen: gewaehlt('reifen'),
+    bemerkung: wert('bem')
+  }).then(function () {
+    laden(false);
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">🚗</div><h2>Abholung gespeichert</h2><p>Gute Fahrt! Bei Ankunft öffnen Sie den Auftrag wieder und tippen auf <b>Fahrzeug abgeben</b>.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
+  }).catch(fehler);
+}
+
+/* ---------- Abgabe ---------- */
+function zeigeAbgabe(id) {
+  var a = finde(id); S.aktuell = a; S.fotos = {}; S.offen = 0;
+  app.innerHTML = '<div class="karte"><h2>Abgabe ' + esc(a.kennzeichen) + '</h2><p class="klein">Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km</p>' +
+    '<label>Abgabeort</label><input id="go" value="' + esc(a.abgabeort) + '">' +
+    '<label>Datum und Uhrzeit der Abgabe <span class="pflicht">*</span></label><input id="zeit" type="datetime-local" value="' + jetztLokal() + '"></div>' +
+    '<div class="karte"><h3>Fahrzeugzustand</h3>' +
+    '<label>Kilometerstand <span class="pflicht">*</span></label><input id="km" type="number" inputmode="numeric">' +
+    energieFeld('gb') +
+    '<label>Sauber oder schmutzig? <span class="pflicht">*</span></label>' + wahl('zustand', ['Sauber', 'Leicht schmutzig', 'Stark schmutzig']) + '</div>' +
+    '<div class="karte"><h3>Getankt oder geladen?</h3>' + wahl('getankt', ['Nein', 'Ja']) +
+    '<div id="tankBox" class="versteckt"><label>Betrag in Euro <span class="pflicht">*</span></label><input id="betrag" inputmode="decimal" placeholder="z. B. 45,90">' +
+    fotoFeld('beleg', 'Foto vom Kassenbeleg', false) + '</div></div>' +
+    '<div class="karte"><h3>Fotos bei Abgabe</h3>' + pflichtFotos('gb_') + '</div>' +
+    '<div class="karte"><h3>Übergabeprotokoll</h3><p class="klein">Bitte das ausgefüllte Papier-Protokoll gut lesbar abfotografieren (alle Seiten).</p>' +
+    fotoFeld('protokoll', 'Übergabeprotokoll', true, true) + '</div>' +
+    '<div class="karte"><label>Bemerkungen</label><textarea id="bem"></textarea>' +
+    '<div class="fehler" id="fehler"></div>' +
+    '<button class="knopf gruen" onclick="abgabeSenden()">Abgabe abschließen ✓</button>' +
+    '<button class="knopf zweit" onclick="zurueck()">Abbrechen</button></div>';
+  energieAktivieren('gb');
+  document.getElementById('getankt').onwahl = function (w) {
+    document.getElementById('tankBox').classList.toggle('versteckt', w !== 'Ja');
+    S.fotos.beleg.pflicht = (w === 'Ja');
+  };
+  window.scrollTo(0, 0);
+}
+function abgabeSenden() {
+  document.getElementById('fehler').style.display = 'none';
+  try {
+    if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
+    if (S.aktuell.kmAbholung && Number(wert('km')) < Number(S.aktuell.kmAbholung)) throw new Error('Der Kilometerstand ist kleiner als bei Abholung (' + S.aktuell.kmAbholung + ' km). Bitte prüfen.');
+    if (!energieWert('gb')) throw new Error('Bitte den Tank- bzw. Akkustand angeben.');
+    if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
+    if (!gewaehlt('getankt')) throw new Error('Bitte angeben, ob getankt wurde.');
+    if (gewaehlt('getankt') === 'Ja' && !wert('betrag')) throw new Error('Bitte den Betrag fürs Tanken eintragen.');
+    fotosPruefen();
+  } catch (e) { return fehler(e); }
+  if (!confirm('Abgabe jetzt abschließen? Danach bekommt das Büro eine E-Mail.')) return;
+  laden(true, 'Abschließen…');
+  server('abgabeSpeichern', S.token, S.aktuell.id, {
+    abgabeort: wert('go'), zeit: new Date(wert('zeit')).getTime(), km: wert('km'), energie: energieWert('gb'),
+    zustand: gewaehlt('zustand'), getankt: gewaehlt('getankt') === 'Ja' ? wert('betrag') : '', bemerkung: wert('bem')
+  }).then(function () {
+    laden(false);
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">✅</div><h2>Fertig, danke!</h2><p>Die Abgabe ist gespeichert und das Büro wurde informiert.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
+  }).catch(fehler);
+}
+function zurueck() { if (S.offen > 0 && !confirm('Es werden noch Fotos hochgeladen. Trotzdem zurück?')) return; zeigeListe(); }
+
+/* ---------- Start ---------- */
+if (S.token) zeigeListe(); else zeigeAnmeldung();
+</script>
+</body>
+</html>
