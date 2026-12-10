@@ -116,11 +116,13 @@ function zeigeListe() {
     laden(false);
     S.auftraege = r.auftraege;
     var h = '<h2>Hallo ' + esc(r.name) + '</h2>';
-    var meine = r.auftraege.filter(function (a) { return !a.frei; });
-    var freie = r.auftraege.filter(function (a) { return a.frei; });
-    if (!meine.length) h += '<div class="karte klein">Ihnen ist gerade kein Auftrag zugeteilt.</div>';
-    meine.forEach(function (a) { h += auftragKarte(a); });
-    if (freie.length) { h += '<h3 style="margin-top:20px">Offene Aufträge ohne Fahrer</h3>'; freie.forEach(function (a) { h += auftragKarte(a); }); }
+    function abschnitt(titel, liste) { if (liste.length) { h += '<h3 style="margin-top:20px">' + titel + '</h3>'; liste.forEach(function (a) { h += auftragKarte(a); }); } }
+    function f(status, frei) { return r.auftraege.filter(function (a) { return a.status === status && !!a.frei === frei; }); }
+    if (!r.auftraege.some(function (a) { return !a.frei; })) h += '<div class="karte klein">Ihnen ist gerade keine Abholung oder Abgabe zugeteilt.</div>';
+    abschnitt('Meine Abgaben', f('unterwegs', false));
+    abschnitt('Meine Abholungen', f('geplant', false));
+    abschnitt('Offene Abgaben (noch kein Fahrer)', f('unterwegs', true));
+    abschnitt('Offene Abholungen (noch kein Fahrer)', f('geplant', true));
     h += '<button class="knopf zweit" onclick="zeigeNeu()">+ Fahrt ohne Auftrag starten</button>';
     h += '<button class="knopf zweit" onclick="zeigeListe()">↻ Aktualisieren</button>';
     app.innerHTML = h;
@@ -133,7 +135,7 @@ function auftragKarte(a) {
   return '<div class="karte auftrag ' + a.status + '"><span class="marke ' + a.status + '">' + esc(a.status) + '</span>' +
     '<h3 style="margin:8px 0 4px;color:#1f2937">' + esc(a.kennzeichen || 'Kennzeichen noch offen') + (a.fahrzeug ? ' · ' + esc(a.fahrzeug) : '') + '</h3>' +
     '<div class="klein">Von: ' + esc(a.abholort || '–') + '<br>Nach: ' + esc(a.abgabeort || '–') +
-    (a.geplant ? '<br>Geplant: ' + esc(a.geplant) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' : '') + '</div>' + knopf + '</div>';
+    (a.geplant ? '<br>Geplant: ' + esc(a.geplant) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') : '') + '</div>' + knopf + '</div>';
 }
 function finde(id) { return S.auftraege.filter(function (a) { return a.id === id; })[0]; }
 
@@ -169,24 +171,6 @@ function waehle(id, btn) {
   if (box.onwahl) box.onwahl(btn.getAttribute('data-w'));
 }
 function gewaehlt(id) { var b = document.getElementById(id); return b ? b.getAttribute('data-wert') : ''; }
-
-function energieFeld(p) {
-  return '<label>Tank- bzw. Akkustand <span class="pflicht">*</span></label>' + wahl(p + 'Art', ['Tank', 'Akku (Elektro)']) +
-    '<div id="' + p + 'TankBox" class="versteckt" style="margin-top:8px">' + wahl(p + 'Tank', ['Reserve', '1/4', '1/2', '3/4', 'Voll']) + '</div>' +
-    '<div id="' + p + 'AkkuBox" class="versteckt" style="margin-top:8px"><input id="' + p + 'Akku" type="number" inputmode="numeric" min="0" max="100" placeholder="Akku in Prozent, z. B. 80"></div>';
-}
-function energieAktivieren(p) {
-  document.getElementById(p + 'Art').onwahl = function (w) {
-    document.getElementById(p + 'TankBox').classList.toggle('versteckt', w !== 'Tank');
-    document.getElementById(p + 'AkkuBox').classList.toggle('versteckt', w === 'Tank');
-  };
-}
-function energieWert(p) {
-  var art = gewaehlt(p + 'Art');
-  if (art === 'Tank') return gewaehlt(p + 'Tank') ? 'Tank ' + gewaehlt(p + 'Tank') : '';
-  if (art) return wert(p + 'Akku') ? 'Akku ' + wert(p + 'Akku') + ' %' : '';
-  return '';
-}
 
 function fotoFeld(key, titel, pflicht, mehrere) {
   S.fotos[key] = { anzahl: 0, pflicht: pflicht, titel: titel };
@@ -240,7 +224,7 @@ function fotosPruefen() {
 function pflichtFotos(p) {
   return fotoFeld(p + 'vorne', 'Vorne', true) + fotoFeld(p + 'hinten', 'Hinten', true) +
     fotoFeld(p + 'links', 'Linke Seite', true) + fotoFeld(p + 'rechts', 'Rechte Seite', true) +
-    fotoFeld(p + 'innen', 'Innenraum', true) + fotoFeld(p + 'tacho', 'Tacho (Kilometerstand)', true) +
+    fotoFeld(p + 'tacho', 'Tacho (Kilometerstand)', true) +
     fotoFeld(p + 'schaden', 'Schäden (falls vorhanden)', false, true);
 }
 
@@ -254,21 +238,17 @@ function zeigeAbholung(id) {
     '<label>Datum und Uhrzeit der Abholung <span class="pflicht">*</span></label><input id="zeit" type="datetime-local" value="' + jetztLokal() + '"></div>' +
     '<div class="karte"><h3>Fahrzeugzustand</h3>' +
     '<label>Kilometerstand <span class="pflicht">*</span></label><input id="km" type="number" inputmode="numeric" placeholder="z. B. 23456">' +
-    energieFeld('ab') +
     '<label>Sauber oder schmutzig? <span class="pflicht">*</span></label>' + wahl('zustand', ['Sauber', 'Leicht schmutzig', 'Stark schmutzig']) +
     '<label>Warnleuchten im Cockpit? <span class="pflicht">*</span></label>' + wahl('warn', ['Keine', 'Ja']) +
     '<div id="warnBox" class="versteckt"><input id="warnText" placeholder="Welche? z. B. Motorkontrolle, Reifendruck" style="margin-top:8px">' + fotoFeld('warnfoto', 'Foto der Warnleuchte', false) + '</div></div>' +
-    '<div class="karte"><h3>Zubehör</h3>' +
-    '<label>Anzahl Schlüssel <span class="pflicht">*</span></label>' + wahl('schl', ['1', '2', '3']) +
+    '<div class="karte"><h3>Papiere und Reifen</h3>' +
     '<label>Fahrzeugschein dabei?</label>' + wahl('schein', ['Ja', 'Nein']) +
-    '<label>Ladekabel dabei?</label>' + wahl('kabel', ['Ja', 'Nein', 'Kein E-Auto']) +
     '<label>Reifen</label>' + wahl('reifen', ['Sommer', 'Winter', 'Ganzjahr']) + '</div>' +
     '<div class="karte"><h3>Fotos bei Abholung</h3>' + pflichtFotos('ab_') + '</div>' +
     '<div class="karte"><label>Bemerkungen</label><textarea id="bem" placeholder="Alles, was auffällt"></textarea>' +
     '<div class="fehler" id="fehler"></div>' +
     '<button class="knopf" onclick="abholungSenden()">Abholung speichern ✓</button>' +
     '<button class="knopf zweit" onclick="zurueck()">Abbrechen</button></div>';
-  energieAktivieren('ab');
   document.getElementById('warn').onwahl = function (w) { document.getElementById('warnBox').classList.toggle('versteckt', w !== 'Ja'); };
   window.scrollTo(0, 0);
 }
@@ -277,35 +257,32 @@ function abholungSenden() {
   try {
     if (!wert('kz')) throw new Error('Bitte das Kennzeichen eintragen.');
     if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
-    if (!energieWert('ab')) throw new Error('Bitte den Tank- bzw. Akkustand angeben.');
     if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
     if (!gewaehlt('warn')) throw new Error('Bitte die Warnleuchten angeben.');
     if (gewaehlt('warn') === 'Ja' && !wert('warnText')) throw new Error('Bitte schreiben, welche Warnleuchte an ist.');
-    if (!gewaehlt('schl')) throw new Error('Bitte die Anzahl der Schlüssel angeben.');
     fotosPruefen();
   } catch (e) { return fehler(e); }
   laden(true, 'Speichern…');
   server('abholungSpeichern', S.token, S.aktuell.id, {
     kennzeichen: wert('kz'), abholort: wert('ao'), abgabeort: wert('go'),
-    zeit: new Date(wert('zeit')).getTime(), km: wert('km'), energie: energieWert('ab'), zustand: gewaehlt('zustand'),
+    zeit: new Date(wert('zeit')).getTime(), km: wert('km'), zustand: gewaehlt('zustand'),
     warnleuchten: gewaehlt('warn') === 'Ja' ? 'Ja: ' + wert('warnText') : 'Keine',
-    schluessel: gewaehlt('schl'), fahrzeugschein: gewaehlt('schein'), ladekabel: gewaehlt('kabel'), reifen: gewaehlt('reifen'),
+    fahrzeugschein: gewaehlt('schein'), reifen: gewaehlt('reifen'),
     bemerkung: wert('bem')
   }).then(function () {
     laden(false);
-    app.innerHTML = '<div class="karte erfolg"><div class="gross">🚗</div><h2>Abholung gespeichert</h2><p>Gute Fahrt! Bei Ankunft öffnen Sie den Auftrag wieder und tippen auf <b>Fahrzeug abgeben</b>.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">🚗</div><h2>Abholung gespeichert</h2><p>Gute Fahrt! Bei Ankunft tippt der abgebende Fahrer beim Auftrag auf <b>Fahrzeug abgeben</b>.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
   }).catch(fehler);
 }
 
 /* ---------- Abgabe ---------- */
 function zeigeAbgabe(id) {
   var a = finde(id); S.aktuell = a; S.fotos = {}; S.offen = 0;
-  app.innerHTML = '<div class="karte"><h2>Abgabe ' + esc(a.kennzeichen) + '</h2><p class="klein">Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km</p>' +
+  app.innerHTML = '<div class="karte"><h2>Abgabe ' + esc(a.kennzeichen) + '</h2><p class="klein">Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') + '</p>' +
     '<label>Abgabeort</label><input id="go" value="' + esc(a.abgabeort) + '">' +
     '<label>Datum und Uhrzeit der Abgabe <span class="pflicht">*</span></label><input id="zeit" type="datetime-local" value="' + jetztLokal() + '"></div>' +
     '<div class="karte"><h3>Fahrzeugzustand</h3>' +
     '<label>Kilometerstand <span class="pflicht">*</span></label><input id="km" type="number" inputmode="numeric">' +
-    energieFeld('gb') +
     '<label>Sauber oder schmutzig? <span class="pflicht">*</span></label>' + wahl('zustand', ['Sauber', 'Leicht schmutzig', 'Stark schmutzig']) + '</div>' +
     '<div class="karte"><h3>Getankt oder geladen?</h3>' + wahl('getankt', ['Nein', 'Ja']) +
     '<div id="tankBox" class="versteckt"><label>Betrag in Euro <span class="pflicht">*</span></label><input id="betrag" inputmode="decimal" placeholder="z. B. 45,90">' +
@@ -317,7 +294,6 @@ function zeigeAbgabe(id) {
     '<div class="fehler" id="fehler"></div>' +
     '<button class="knopf gruen" onclick="abgabeSenden()">Abgabe abschließen ✓</button>' +
     '<button class="knopf zweit" onclick="zurueck()">Abbrechen</button></div>';
-  energieAktivieren('gb');
   document.getElementById('getankt').onwahl = function (w) {
     document.getElementById('tankBox').classList.toggle('versteckt', w !== 'Ja');
     S.fotos.beleg.pflicht = (w === 'Ja');
@@ -329,7 +305,6 @@ function abgabeSenden() {
   try {
     if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
     if (S.aktuell.kmAbholung && Number(wert('km')) < Number(S.aktuell.kmAbholung)) throw new Error('Der Kilometerstand ist kleiner als bei Abholung (' + S.aktuell.kmAbholung + ' km). Bitte prüfen.');
-    if (!energieWert('gb')) throw new Error('Bitte den Tank- bzw. Akkustand angeben.');
     if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
     if (!gewaehlt('getankt')) throw new Error('Bitte angeben, ob getankt wurde.');
     if (gewaehlt('getankt') === 'Ja' && !wert('betrag')) throw new Error('Bitte den Betrag fürs Tanken eintragen.');
@@ -338,7 +313,7 @@ function abgabeSenden() {
   if (!confirm('Abgabe jetzt abschließen? Danach bekommt das Büro eine E-Mail.')) return;
   laden(true, 'Abschließen…');
   server('abgabeSpeichern', S.token, S.aktuell.id, {
-    abgabeort: wert('go'), zeit: new Date(wert('zeit')).getTime(), km: wert('km'), energie: energieWert('gb'),
+    abgabeort: wert('go'), zeit: new Date(wert('zeit')).getTime(), km: wert('km'),
     zustand: gewaehlt('zustand'), getankt: gewaehlt('getankt') === 'Ja' ? wert('betrag') : '', bemerkung: wert('bem')
   }).then(function () {
     laden(false);
