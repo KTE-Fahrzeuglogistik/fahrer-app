@@ -114,7 +114,7 @@ function zeigeListe() {
   laden(true, 'Aufträge laden…');
   server('meineAuftraege', S.token).then(function (r) {
     laden(false);
-    S.auftraege = r.auftraege; S.rolle = r.rolle || ''; localStorage.setItem('kte_rolle', S.rolle);
+    S.auftraege = r.auftraege; S.namen = r.namen || []; S.rolle = r.rolle || ''; localStorage.setItem('kte_rolle', S.rolle);
     var h = '<h2>Hallo ' + esc(r.name) + '</h2>';
     function abschnitt(titel, liste) { if (liste.length) { h += '<h3 style="margin-top:20px">' + titel + '</h3>'; liste.forEach(function (a) { h += auftragKarte(a); }); } }
     function f(status, frei) { return r.auftraege.filter(function (a) { return a.status === status && !!a.frei === frei; }); }
@@ -163,12 +163,17 @@ function auftragKarte(a) {
 function gemeinsam() { return S.rolle === 'Team' || S.rolle === 'Büro'; }
 function namensFeld() {
   if (!gemeinsam()) return '';
-  return '<label>Ihr Name (Fahrer) <span class="pflicht">*</span></label><input id="fname" autocomplete="name" placeholder="Vor- und Nachname" value="' + esc(localStorage.getItem('kte_fahrername') || '') + '">';
+  var gemerkt = localStorage.getItem('kte_fahrername') || '';
+  if (S.namen && S.namen.length) {
+    return '<label>Wer fährt? <span class="pflicht">*</span></label><select id="fname"><option value="">Bitte Namen wählen</option>' +
+      S.namen.map(function (n) { return '<option' + (n === gemerkt ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>';
+  }
+  return '<label>Ihr Name (Fahrer) <span class="pflicht">*</span></label><input id="fname" autocomplete="name" placeholder="Vor- und Nachname" value="' + esc(gemerkt) + '">';
 }
 function namensWert() {
   if (!gemeinsam()) return '';
   var n = wert('fname');
-  if (!n) throw new Error('Bitte Ihren Namen eintragen.');
+  if (!n) throw new Error('Bitte auswählen, wer fährt.');
   localStorage.setItem('kte_fahrername', n);
   return n;
 }
