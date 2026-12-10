@@ -3,9 +3,10 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
+<meta name="theme-color" content="#9fd4f8">
 <title>KTE Fahrer-App</title>
 <meta name="robots" content="noindex">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --blau:#2367ad; --hell:#e6f3fd; --rosa:#d6578f; --verlauf:linear-gradient(135deg,#9fd4f8 0%,#c9dcf7 45%,#f6bcd6 100%); --knopf:linear-gradient(120deg,#2f80c9 0%,#c8558f 100%); --gruen:#1f8a4c; --rot:#c0392b; --grau:#6b7280; }
   * { box-sizing:border-box; }
@@ -75,15 +76,23 @@ function server(fn) {
       r[fn].apply(r, args);
     });
   }
-  return fetch(API_URL, { method: 'POST', credentials: 'omit', redirect: 'follow',
+  // Nach 90 Sekunden ohne Antwort abbrechen, damit nichts ewig hängt
+  var abbruch = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var uhr = abbruch ? setTimeout(function () { abbruch.abort(); }, 90000) : null;
+  return fetch(API_URL, { method: 'POST', credentials: 'omit', redirect: 'follow', signal: abbruch ? abbruch.signal : undefined,
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
     .catch(function () { throw new Error('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.'); })
-    .then(function (r) { return r.json(); })
-    .then(function (d) { if (!d.ok) throw new Error(fehlerText(d.fehler)); return d.ergebnis; });
+    .then(function (r) { return r.text(); })
+    .then(function (t) {
+      clearTimeout(uhr);
+      var d; try { d = JSON.parse(t); } catch (e) { throw new Error('Der Server ist gerade nicht erreichbar. Bitte in einer Minute nochmal versuchen.'); }
+      if (!d.ok) throw new Error(fehlerText(d.fehler));
+      return d.ergebnis;
+    }, function (e) { clearTimeout(uhr); throw e; });
 }
 function laden(an, text) { document.getElementById('lade').style.display = an ? 'flex' : 'none'; document.getElementById('ladeText').textContent = text || 'Bitte warten…'; }
 function fehler(e) { laden(false); var f = document.getElementById('fehler'); if (f) { f.textContent = e.message || e; f.style.display = 'block'; f.scrollIntoView({ behavior: 'smooth', block: 'center' }); } else alert(e.message || e); }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function jetztLokal() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
 function wert(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
 
@@ -96,8 +105,10 @@ function zeigeAnmeldung() {
     '<div class="fehler" id="fehler"></div>' +
     '<button class="knopf" onclick="anmelden()">Anmelden</button></div>';
   document.getElementById('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') anmelden(); });
+  document.getElementById('ben').addEventListener('keydown', function (e) { if (e.key === 'Enter') document.getElementById('pw').focus(); });
 }
 function anmelden() {
+  if (!wert('ben') || !document.getElementById('pw').value) return fehler(new Error('Bitte Benutzername und Passwort eingeben.'));
   laden(true, 'Anmelden…');
   server('anmelden', wert('ben'), document.getElementById('pw').value).then(function (r) {
     S.token = r.token; S.name = r.name; S.rolle = r.rolle || ''; localStorage.setItem('kte_rolle', S.rolle);
@@ -110,6 +121,7 @@ function abmelden() { if (!confirm('Wirklich abmelden?')) return; server('abmeld
 
 /* ---------- Auftragsliste ---------- */
 function zeigeListe() {
+  S.aktuell = null; S.fotos = {};
   document.getElementById('abmeldenBtn').classList.remove('versteckt');
   laden(true, 'Aufträge laden…');
   server('meineAuftraege', S.token).then(function (r) {
@@ -226,18 +238,25 @@ function fotosGewaehlt(key, input) {
   input.value = '';
   dateien.forEach(function (datei) { fotoSenden(key, datei); });
 }
+// Fotos nacheinander hochladen (schont schwaches Netz), bei Fehler einmal automatisch wiederholen
+S.kette = Promise.resolve();
 function fotoSenden(key, datei) {
-  var f = S.fotos[key]; var status = document.getElementById('fs_' + key);
-  S.offen++; status.textContent = 'Wird hochgeladen…';
-  verkleinern(datei).then(function (dataUrl) {
-    return server('fotoHochladen', S.token, S.aktuell.id, f.titel, dataUrl).then(function () {
-      f.anzahl++; S.offen--;
-      var img = document.createElement('img'); img.src = dataUrl;
-      document.getElementById('fv_' + key).appendChild(img);
-      document.getElementById('f_' + key).classList.add('ok');
-      status.textContent = '✓ ' + f.anzahl + ' Foto' + (f.anzahl > 1 ? 's' : '') + ' gespeichert';
-    });
-  }).catch(function (e) { S.offen--; status.textContent = '⚠ Fehler: ' + e.message + ' – bitte nochmal'; });
+  var f = S.fotos[key]; var status = document.getElementById('fs_' + key); var auftrag = S.aktuell.id;
+  S.offen++; status.textContent = 'Wartet auf Hochladen…';
+  S.kette = S.kette.then(function () {
+    if (S.fotos[key] !== f) return; // Formular wurde verlassen
+    status.textContent = 'Wird hochgeladen…';
+    return verkleinern(datei).then(function (dataUrl) {
+      function senden() { return server('fotoHochladen', S.token, auftrag, f.titel, dataUrl); }
+      return senden().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(senden); }).then(function () {
+        f.anzahl++;
+        var img = document.createElement('img'); img.src = dataUrl;
+        var v = document.getElementById('fv_' + key); if (v) v.appendChild(img);
+        var box = document.getElementById('f_' + key); if (box) box.classList.add('ok');
+        status.textContent = '✓ ' + f.anzahl + ' Foto' + (f.anzahl > 1 ? 's' : '') + ' gespeichert';
+      });
+    }).catch(function (e) { status.textContent = '⚠ Nicht gespeichert: ' + e.message + ' Bitte Foto nochmal aufnehmen.'; });
+  }).then(function () { if (S.fotos[key] === f) S.offen--; });
 }
 function verkleinern(datei) {
   return new Promise(function (ok, nein) {
@@ -300,7 +319,7 @@ function abholungSenden() {
   try {
     fahrername = namensWert();
     if (!wert('kz')) throw new Error('Bitte das Kennzeichen eintragen.');
-    if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
+    kmPruefen();
     if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
     if (!gewaehlt('warn')) throw new Error('Bitte die Warnleuchten angeben.');
     if (gewaehlt('warn') === 'Ja' && !wert('warnText')) throw new Error('Bitte schreiben, welche Warnleuchte an ist.');
@@ -314,7 +333,7 @@ function abholungSenden() {
     fahrzeugschein: gewaehlt('schein'), reifen: gewaehlt('reifen'),
     bemerkung: wert('bem')
   }).then(function () {
-    laden(false);
+    laden(false); S.aktuell = null;
     app.innerHTML = '<div class="karte erfolg"><div class="gross">🚗</div><h2>Abholung gespeichert</h2><p>Gute Fahrt! Bei Ankunft tippt der abgebende Fahrer beim Auftrag auf <b>Fahrzeug abgeben</b>.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
   }).catch(fehler);
 }
@@ -348,24 +367,34 @@ function abgabeSenden() {
   var fahrername;
   try {
     fahrername = namensWert();
-    if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
+    kmPruefen();
+    if (wert('betrag') && gewaehlt('getankt') === 'Ja' && !/^\d{1,4}([.,]\d{1,2})?$/.test(wert('betrag'))) throw new Error('Bitte den Tank-Betrag nur als Zahl eintragen, z. B. 45,90');
     if (S.aktuell.kmAbholung && Number(wert('km')) < Number(S.aktuell.kmAbholung)) throw new Error('Der Kilometerstand ist kleiner als bei Abholung (' + S.aktuell.kmAbholung + ' km). Bitte prüfen.');
     if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
     fotosPruefen();
   } catch (e) { return fehler(e); }
+  var gefahren = Number(wert('km')) - Number(S.aktuell.kmAbholung || 0);
+  if (S.aktuell.kmAbholung && gefahren > 2500 && !confirm('Das wären ' + gefahren + ' km seit der Abholung. Stimmt der Kilometerstand?')) return;
   if (!confirm('Abgabe jetzt abschließen? Danach bekommt das Büro eine E-Mail.')) return;
   laden(true, 'Abschließen…');
   server('abgabeSpeichern', S.token, S.aktuell.id, {
     fahrername: fahrername, abgabeort: wert('go'), zeit: new Date(wert('zeit')).getTime(), km: wert('km'),
     zustand: gewaehlt('zustand'), getankt: gewaehlt('getankt') === 'Ja' ? wert('betrag') : '', bemerkung: wert('bem')
-  }).then(function () {
-    laden(false);
-    app.innerHTML = '<div class="karte erfolg"><div class="gross">✅</div><h2>Fertig, danke!</h2><p>Die Abgabe ist gespeichert und das Büro wurde informiert.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
+  }).then(function (r) {
+    laden(false); S.aktuell = null;
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">✅</div><h2>Fertig, danke!</h2><p>Die Abgabe ist gespeichert' + (r && r.gemeldet === false ? '. Bitte kurz im Büro Bescheid geben, die E-Mail ging gerade nicht raus.' : ' und das Büro wurde informiert.') + '</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
   }).catch(fehler);
+}
+function kmPruefen() {
+  var km = wert('km');
+  if (!km) throw new Error('Bitte den Kilometerstand eintragen.');
+  if (!/^\d{1,7}$/.test(km)) throw new Error('Bitte den Kilometerstand nur als ganze Zahl eintragen (ohne Punkt oder Komma).');
 }
 function zurueck() { if (S.offen > 0 && !confirm('Es werden noch Fotos hochgeladen. Trotzdem zurück?')) return; zeigeListe(); }
 
 /* ---------- Start ---------- */
+// Warnen, wenn ein halb ausgefülltes Formular versehentlich verlassen wird
+window.addEventListener('beforeunload', function (e) { if (S.aktuell && document.getElementById('km')) { e.preventDefault(); e.returnValue = ''; } });
 if (S.token) zeigeListe(); else zeigeAnmeldung();
 </script>
 </body>
