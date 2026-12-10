@@ -49,6 +49,21 @@
   @keyframes dreh { to { transform:rotate(360deg); } }
   .versteckt { display:none !important; }
   .erfolg { text-align:center; padding:30px 10px; } .erfolg .gross { font-size:60px; }
+  .menue { display:flex; gap:8px; margin:6px 0 4px; } .menue .knopf { margin-top:8px; font-size:16px; padding:13px 8px; }
+  .filter { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 10px; } .filter > div { min-width:0; } .filter label { margin-top:8px; }
+  .filter input, .filter select { padding:10px; font-size:16px; }
+  .schnell { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .schnell button { border:1px solid #cfd5dd; background:#fff; border-radius:20px; padding:7px 12px; font-size:14px; color:var(--blau); }
+  .zahlen { display:flex; gap:8px; } .zahlen div { flex:1; background:var(--hell); border-radius:12px; padding:10px; text-align:center; }
+  .zahlen b { display:block; font-size:20px; color:var(--blau); white-space:nowrap; }
+  table.tab { width:100%; border-collapse:collapse; font-size:15px; } .tab th, .tab td { text-align:left; padding:8px 6px; border-bottom:1px solid #e5e9f0; }
+  .tab td.z, .tab th.z { text-align:right; } .tab tr.klick { cursor:pointer; }
+  .klein-knopf { border:1px solid var(--blau); background:#fff; color:var(--blau); border-radius:10px; padding:8px 12px; font-size:15px; margin:6px 6px 0 0; }
+  .klein-knopf.rot { border-color:var(--rot); color:var(--rot); }
+  .name-zeile { display:flex; align-items:center; justify-content:space-between; padding:8px 0; border-bottom:1px solid #e5e9f0; }
+  .marke.uebergeben, .marke.bezahlt { background:#e3f5ea; color:#1f7a45; } .marke.gesperrt { background:#fdecea; color:var(--rot); }
+  .zuteilen { display:flex; gap:8px; align-items:center; margin-top:8px; } .zuteilen span { font-size:14px; color:var(--grau); min-width:70px; }
+  .zuteilen select { padding:8px; font-size:15px; }
 </style>
 </head>
 <body>
@@ -131,7 +146,8 @@ function zeigeListe() {
     function abschnitt(titel, liste) { if (liste.length) { h += '<h3 style="margin-top:20px">' + titel + '</h3>'; liste.forEach(function (a) { h += auftragKarte(a); }); } }
     function f(status, frei) { return r.auftraege.filter(function (a) { return a.status === status && !!a.frei === frei; }); }
     if (S.rolle === 'Büro') {
-      h += '<a class="knopf zweit" style="text-align:center;text-decoration:none" target="_blank" href="' + esc(r.tabelle) + '">Auftragsübersicht (Tabelle) öffnen</a>';
+      h += '<div class="menue"><button class="knopf" onclick="zeigeAdminListe()">📋 Alle Fahrten</button><button class="knopf" onclick="zeigeMitarbeiter()">👥 Mitarbeiter</button></div>' +
+        '<a class="knopf zweit" style="text-align:center;text-decoration:none" target="_blank" href="' + esc(r.tabelle) + '">Auftragsübersicht (Tabelle) öffnen</a>';
     }
     if (gemeinsam()) {
       if (!r.auftraege.length) h += '<div class="karte klein">Gerade gibt es keine offenen Abholungen oder Abgaben.</div>';
@@ -170,7 +186,188 @@ function auftragKarte(a) {
     '<div class="klein">Von: ' + esc(a.abholort || '–') + '<br>Nach: ' + esc(a.abgabeort || '–') +
     (a.geplant ? '<br>Geplant: ' + esc(a.geplant) : '') +
     (gemeinsam() && a.status === 'geplant' && a.abholFahrer ? '<br>Eingeplant: ' + esc(a.abholFahrer) : '') +
-    (gemeinsam() && a.status === 'unterwegs' && a.abgabeFahrer ? '<br>Eingeplant für Abgabe: ' + esc(a.abgabeFahrer) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') : '') + '</div>' + knopf + '</div>';
+    (gemeinsam() && a.status === 'unterwegs' && a.abgabeFahrer ? '<br>Eingeplant für Abgabe: ' + esc(a.abgabeFahrer) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') : '') + '</div>' + (S.rolle === 'Büro' ? zuteilenFeld(a) : '') + knopf + '</div>';
+}
+function zuteilenFeld(a) {
+  function auswahl(art, aktuell) {
+    var namen = (S.namen || []).slice(); if (aktuell && namen.indexOf(aktuell) < 0) namen.unshift(aktuell);
+    return '<div class="zuteilen"><span>' + (art === 'abholung' ? 'Abholung:' : 'Abgabe:') + '</span><select onchange="zuteilen(\'' + esc(a.id) + '\',\'' + art + '\',this)">' +
+      '<option value="">– frei für alle –</option>' + namen.map(function (n) { return '<option' + (n === aktuell ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div>';
+  }
+  if (a.status !== 'geplant' && a.status !== 'unterwegs') return '';
+  return (a.status === 'geplant' ? auswahl('abholung', a.abholFahrer) : '') + auswahl('abgabe', a.abgabeFahrer);
+}
+function zuteilen(id, art, sel) {
+  sel.disabled = true;
+  server('fahrerZuteilen', S.token, id, art, sel.value).then(function () {
+    sel.disabled = false; sel.style.borderColor = '#1f8a4c';
+    (S.admin ? S.admin.fahrten : []).concat(S.auftraege || []).forEach(function (a) { if (a.id === id) a[art === 'abholung' ? 'abholFahrer' : 'abgabeFahrer'] = sel.value; });
+  }).catch(function (e) { sel.disabled = false; alert(e.message); });
+}
+
+/* ---------- Admin: alle Fahrten ---------- */
+function tagIso(d) { d = new Date(d); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+function zeigeAdminListe() {
+  S.aktuell = null;
+  if (!S.filter) { var h = new Date(); S.filter = { fahrer: '', status: '', von: tagIso(new Date(h.getFullYear(), h.getMonth(), 1)), bis: '', suche: '' }; }
+  laden(true, 'Fahrten laden…');
+  server('adminDaten', S.token).then(function (r) {
+    laden(false); S.admin = r; S.namen = r.namen;
+    var f = S.filter;
+    var fahrerAlle = r.namen.slice();
+    r.fahrten.forEach(function (a) { [a.abholFahrer, a.abgabeFahrer].forEach(function (n) { if (n && fahrerAlle.indexOf(n) < 0) fahrerAlle.push(n); }); });
+    S.fahrerAlle = fahrerAlle;
+    function opt(v, t, an) { return '<option value="' + esc(v) + '"' + (an ? ' selected' : '') + '>' + esc(t) + '</option>'; }
+    app.innerHTML = '<button class="knopf zweit" style="margin-top:0" onclick="zeigeListe()">← Zurück</button>' +
+      '<div class="karte"><h2>Alle Fahrten</h2><div class="filter">' +
+      '<div><label>Fahrer</label><select id="ff" onchange="filterNeu()">' + opt('', 'Alle', !f.fahrer) + fahrerAlle.map(function (n) { return opt(n, n, n === f.fahrer); }).join('') + '</select></div>' +
+      '<div><label>Status</label><select id="fs" onchange="filterNeu()">' + opt('', 'Alle', !f.status) + opt('offen', 'Offen (geplant + unterwegs)', f.status === 'offen') +
+      ['angefragt', 'geplant', 'unterwegs', 'übergeben', 'bezahlt'].map(function (x) { return opt(x, x, x === f.status); }).join('') + '</select></div>' +
+      '<div><label>Von</label><input id="fv" type="date" value="' + esc(f.von) + '" onchange="filterNeu()"></div>' +
+      '<div><label>Bis</label><input id="fb" type="date" value="' + esc(f.bis) + '" onchange="filterNeu()"></div></div>' +
+      '<label>Suche (Kennzeichen, Sixt-Nr., Ort)</label><input id="fq" value="' + esc(f.suche) + '" oninput="filterNeu()">' +
+      '<div class="schnell"><button onclick="zeitraum(\'woche\')">Diese Woche</button><button onclick="zeitraum(\'monat\')">Dieser Monat</button>' +
+      '<button onclick="zeitraum(\'vormonat\')">Letzter Monat</button><button onclick="zeitraum(\'alles\')">Alles</button></div></div>' +
+      '<div id="ergebnis"></div>' +
+      '<button class="knopf zweit" onclick="zeigeAdminListe()">↻ Aktualisieren</button>';
+    ergebnisZeichnen();
+  }).catch(adminFehler);
+}
+function adminFehler(e) { laden(false); if (!S.token) return; app.innerHTML = '<div class="karte"><div class="fehler" style="display:block">' + esc(e.message) + '</div><button class="knopf" onclick="zeigeListe()">Zurück</button></div>'; }
+function filterNeu() { S.filter = { fahrer: wert('ff'), status: wert('fs'), von: wert('fv'), bis: wert('fb'), suche: wert('fq') }; ergebnisZeichnen(); }
+function zeitraum(art) {
+  var h = new Date(), von = '', bis = '';
+  if (art === 'woche') { var t = (h.getDay() + 6) % 7; von = tagIso(new Date(h.getFullYear(), h.getMonth(), h.getDate() - t)); }
+  if (art === 'monat') von = tagIso(new Date(h.getFullYear(), h.getMonth(), 1));
+  if (art === 'vormonat') { von = tagIso(new Date(h.getFullYear(), h.getMonth() - 1, 1)); bis = tagIso(new Date(h.getFullYear(), h.getMonth(), 0)); }
+  document.getElementById('fv').value = von; document.getElementById('fb').value = bis; filterNeu();
+}
+function imZeitraum(tag) { var f = S.filter; if (!f.von && !f.bis) return true; if (!tag) return false; return (!f.von || tag >= f.von) && (!f.bis || tag <= f.bis); }
+function zahl(v) { var n = Number(String(v || '').replace(',', '.')); return isNaN(n) ? 0 : n; }
+function gefiltert(ohneFahrer) {
+  var f = S.filter, q = f.suche.toLowerCase();
+  return S.admin.fahrten.filter(function (a) {
+    if (!ohneFahrer && f.fahrer && a.abholFahrer !== f.fahrer && a.abgabeFahrer !== f.fahrer) return false;
+    if (f.status === 'offen' ? (a.status !== 'geplant' && a.status !== 'unterwegs') : (f.status && a.status !== f.status)) return false;
+    if (!imZeitraum(a.tag) && !(a.status === 'geplant' || a.status === 'unterwegs') ) return false;
+    if (q && [a.kennzeichen, a.sixt, a.abholort, a.abgabeort, a.fahrzeug, a.id].join(' ').toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).sort(function (x, y) { return (y.tag || '9999') < (x.tag || '9999') ? -1 : 1; });
+}
+function ergebnisZeichnen() {
+  var liste = gefiltert(false); S.liste = liste;
+  var km = 0, tank = 0; liste.forEach(function (a) { km += zahl(a.gefahren); tank += zahl(a.getankt); });
+  var h = '<div class="karte"><div class="zahlen"><div><b>' + liste.length + '</b>Fahrten</div><div><b>' + km.toLocaleString('de-DE') + '</b>km</div>' +
+    '<div><b>' + tank.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €</b>getankt</div></div>' +
+    '<button class="knopf" onclick="csvLaden()">⬇ Liste für Excel herunterladen</button></div>';
+  // Fahrten je Fahrer im Zeitraum
+  var alle = gefiltert(true), zeilen = '';
+  S.fahrerAlle.forEach(function (n) {
+    var ab = alle.filter(function (a) { return a.abholFahrer === n && imZeitraum(a.abholTag); }).length;
+    var gb = alle.filter(function (a) { return a.abgabeFahrer === n && imZeitraum(a.abgabeTag); });
+    var k = 0; gb.forEach(function (a) { k += zahl(a.gefahren); });
+    if (ab || gb.length || S.filter.fahrer === n) zeilen += '<tr class="klick" onclick="fahrerWaehlen(' + S.fahrerAlle.indexOf(n) + ')"' + (S.filter.fahrer === n ? ' style="background:var(--hell)"' : '') + '><td>' + esc(n) + '</td><td class="z">' + ab + '</td><td class="z">' + gb.length + '</td><td class="z">' + k.toLocaleString('de-DE') + '</td></tr>';
+  });
+  if (zeilen) h += '<div class="karte"><h3>Fahrten je Fahrer</h3><table class="tab"><tr><th>Fahrer</th><th class="z">Abhol.</th><th class="z">Abgaben</th><th class="z">km*</th></tr>' + zeilen +
+    '</table><p class="klein">* km der Fahrten, die dieser Fahrer abgegeben hat. Antippen zeigt nur seine Fahrten.</p></div>';
+  if (!liste.length) h += '<div class="karte klein">Keine Fahrten für diese Auswahl.</div>';
+  liste.slice(0, 200).forEach(function (a) { h += adminKarte(a); });
+  if (liste.length > 200) h += '<div class="karte klein">Es werden die ersten 200 angezeigt. Die Excel-Liste enthält alle ' + liste.length + '.</div>';
+  document.getElementById('ergebnis').innerHTML = h;
+}
+function fahrerWaehlen(i) { var n = S.fahrerAlle[i]; document.getElementById('ff').value = S.filter.fahrer === n ? '' : n; filterNeu(); }
+function adminKarte(a) {
+  var st = a.status.replace('ü', 'ue');
+  return '<div class="karte auftrag ' + esc(a.status) + '"><span class="marke ' + esc(st) + '">' + esc(a.status) + '</span>' +
+    '<h3 style="margin:8px 0 4px;color:#1f2937">' + esc(a.kennzeichen || 'Kennzeichen offen') + (a.sixt ? ' · Sixt ' + esc(a.sixt) : '') + '</h3>' +
+    '<div class="klein">' + esc(a.abholort || '–') + ' → ' + esc(a.abgabeort || '–') + (a.fahrzeug ? ' · ' + esc(a.fahrzeug) : '') +
+    (a.geplant && a.status === 'geplant' ? '<br>Geplant: ' + esc(a.geplant) : '') +
+    (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · ' + esc(a.abholFahrer) : '') : '') +
+    (a.abgabeZeit ? '<br>Abgegeben: ' + esc(a.abgabeZeit) + ' · ' + esc(a.kmAbgabe) + ' km' + (a.abgabeFahrer ? ' · ' + esc(a.abgabeFahrer) : '') : '') +
+    (a.gefahren ? '<br>Gefahren: <b>' + esc(a.gefahren) + ' km</b>' : '') + (a.getankt ? ' · Getankt: ' + esc(a.getankt) + ' €' : '') +
+    (a.warn && a.warn !== 'Keine' ? '<br>Warnleuchten: ' + esc(a.warn) : '') +
+    (a.bemerkungen ? '<br>Bemerkung: ' + esc(a.bemerkungen) : '') + '</div>' +
+    zuteilenFeld(a) +
+    (a.fotos ? '<a class="knopf zweit" style="text-align:center;text-decoration:none;padding:10px;font-size:16px" target="_blank" href="' + esc(a.fotos) + '">Fotos und Protokoll ansehen</a>' : '') + '</div>';
+}
+function csvLaden() {
+  var spalten = [['Auftrags-ID', 'id'], ['Sixt-Auftragsnr.', 'sixt'], ['Status', 'status'], ['Kennzeichen', 'kennzeichen'], ['Fahrzeug', 'fahrzeug'],
+    ['Abholort', 'abholort'], ['Abgabeort', 'abgabeort'], ['Abholung', 'abholungZeit'], ['Fahrer Abholung', 'abholFahrer'], ['KM Abholung', 'kmAbholung'],
+    ['Abgabe', 'abgabeZeit'], ['Fahrer Abgabe', 'abgabeFahrer'], ['KM Abgabe', 'kmAbgabe'], ['Gefahrene KM', 'gefahren'], ['Getankt (€)', 'getankt'],
+    ['Zustand Abholung', 'zustandAb'], ['Zustand Abgabe', 'zustandGb'], ['Warnleuchten', 'warn'], ['Bemerkungen', 'bemerkungen'], ['Fotos', 'fotos']];
+  function feld(v) { v = String(v == null ? '' : v); if (/^[=+\-@]/.test(v)) v = "'" + v; if (/[;"\n\r]/.test(v)) v = '"' + v.replace(/"/g, '""') + '"'; return v; }
+  var csv = spalten.map(function (s) { return s[0]; }).join(';') + '\r\n' +
+    S.liste.map(function (a) { return spalten.map(function (s) { var v = a[s[1]]; if (s[1] === 'getankt' && v) v = String(v).replace('.', ','); return feld(v); }).join(';'); }).join('\r\n');
+  var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  var link = document.createElement('a'); link.href = URL.createObjectURL(blob);
+  link.download = 'KTE-Fahrten' + (S.filter.fahrer ? '-' + S.filter.fahrer : '') + (S.filter.von ? '-ab-' + S.filter.von : '') + '.csv';
+  document.body.appendChild(link); link.click(); setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+}
+
+/* ---------- Admin: Mitarbeiter ---------- */
+function zeigeMitarbeiter() {
+  S.aktuell = null;
+  laden(true, 'Mitarbeiter laden…');
+  server('adminDaten', S.token).then(function (r) {
+    laden(false); S.admin = r; S.namen = r.namen;
+    var h = '<button class="knopf zweit" style="margin-top:0" onclick="zeigeListe()">← Zurück</button>' +
+      '<div class="karte"><h2>Fahrer-Namen</h2><p class="klein">Diese Namen stehen in der Auswahl „Wer fährt?“.</p>';
+    r.namen.forEach(function (n, i) {
+      h += '<div class="name-zeile"><span>' + esc(n) + '</span><button class="klein-knopf rot" onclick="nameEntfernen(' + i + ')">Entfernen</button></div>';
+    });
+    h += '<label>Neuen Fahrer hinzufügen</label><div class="zeile"><div><input id="neuName" placeholder="Vorname"></div>' +
+      '<div style="flex:0 0 auto"><button class="klein-knopf" style="margin:0;padding:12px 14px" onclick="nameHinzu()">Hinzufügen</button></div></div>' +
+      '<div class="fehler" id="fehler"></div></div>';
+    h += '<div class="karte"><h2>Zugänge</h2><p class="klein">Hier können Sie Zugänge sperren, ein neues Passwort setzen oder alle Handys abmelden. Neue Zugänge legen Sie im Blatt „Mitarbeiter“ der Tabelle an.</p>';
+    r.konten.forEach(function (k, i) {
+      h += '<div style="border-top:1px solid #e5e9f0;padding:12px 0">' +
+        '<b>' + esc(k.name || k.benutzer) + '</b> <span class="marke ' + (k.aktiv ? '' : 'gesperrt') + '">' + (k.aktiv ? 'aktiv' : 'gesperrt') + '</span>' +
+        '<div class="klein">Benutzername: ' + esc(k.benutzer) + ' · Rolle: ' + esc(k.rolle) + (k.ich ? ' · (Ihr Zugang)' : '') + '</div>' +
+        (k.ich ? '' : '<button class="klein-knopf ' + (k.aktiv ? 'rot' : '') + '" onclick="kontoAktiv(' + i + ',' + (!k.aktiv) + ')">' + (k.aktiv ? 'Sperren' : 'Entsperren') + '</button>') +
+        '<button class="klein-knopf" onclick="pwFeld(' + i + ')">Neues Passwort</button>' +
+        (k.ich ? '' : '<button class="klein-knopf" onclick="kontoAbmelden(' + i + ')">Alle Handys abmelden</button>') +
+        '<div id="pw_' + i + '" class="versteckt"><input id="pwi_' + i + '" autocomplete="new-password" placeholder="Neues Passwort (mind. 6 Zeichen)" style="margin-top:8px">' +
+        '<button class="klein-knopf" onclick="pwSpeichern(' + i + ')">Passwort speichern</button></div></div>';
+    });
+    h += '<div class="fehler" id="fehler2"></div></div>';
+    app.innerHTML = h;
+  }).catch(adminFehler);
+}
+function namenSpeichern(liste, meldung) {
+  laden(true, 'Speichern…');
+  server('fahrerNamenSpeichern', S.token, liste).then(function () { laden(false); zeigeMitarbeiter(); }).catch(fehler);
+}
+function nameHinzu() {
+  var n = wert('neuName');
+  if (!n) return fehler(new Error('Bitte einen Namen eintragen.'));
+  if (S.admin.namen.indexOf(n) >= 0) return fehler(new Error('Diesen Namen gibt es schon.'));
+  namenSpeichern(S.admin.namen.concat([n]));
+}
+function nameEntfernen(i) {
+  var n = S.admin.namen[i];
+  if (!confirm(n + ' aus der Auswahl entfernen? Alte Fahrten bleiben gespeichert.')) return;
+  namenSpeichern(S.admin.namen.filter(function (x, j) { return j !== i; }));
+}
+function kontoFehler(e) { laden(false); var f = document.getElementById('fehler2'); if (f) { f.textContent = e.message; f.style.display = 'block'; } else alert(e.message); }
+function kontoAktiv(i, aktiv) {
+  var k = S.admin.konten[i];
+  if (!aktiv && !confirm('Zugang „' + k.benutzer + '“ sperren? Alle Handys mit diesem Zugang werden sofort abgemeldet.')) return;
+  laden(true, 'Speichern…');
+  server('kontoAendern', S.token, k.benutzer, { aktiv: aktiv }).then(function () { laden(false); zeigeMitarbeiter(); }).catch(kontoFehler);
+}
+function kontoAbmelden(i) {
+  var k = S.admin.konten[i];
+  if (!confirm('Alle Handys mit dem Zugang „' + k.benutzer + '“ abmelden? Die Fahrer müssen sich danach neu anmelden.')) return;
+  laden(true, 'Abmelden…');
+  server('kontoAendern', S.token, k.benutzer, { abmelden: true }).then(function (r) { laden(false); alert(r.abgemeldet + ' Handy(s) abgemeldet.'); }).catch(kontoFehler);
+}
+function pwFeld(i) { document.getElementById('pw_' + i).classList.toggle('versteckt'); }
+function pwSpeichern(i) {
+  var k = S.admin.konten[i], pw = document.getElementById('pwi_' + i).value;
+  if (pw.length < 6) return kontoFehler(new Error('Das Passwort braucht mindestens 6 Zeichen.'));
+  if (!confirm('Neues Passwort für „' + k.benutzer + '“ speichern?' + (k.ich ? '' : ' Alle Handys mit diesem Zugang werden abgemeldet.'))) return;
+  laden(true, 'Speichern…');
+  server('kontoAendern', S.token, k.benutzer, { passwort: pw }).then(function () { laden(false); alert('Passwort gespeichert.'); zeigeMitarbeiter(); }).catch(kontoFehler);
 }
 function gemeinsam() { return S.rolle === 'Team' || S.rolle === 'Büro'; }
 function namensFeld() {
