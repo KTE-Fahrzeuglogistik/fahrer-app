@@ -7,28 +7,28 @@
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <style>
-  :root { --blau:#1d4f91; --hell:#eef3fa; --gruen:#1f8a4c; --rot:#c0392b; --grau:#6b7280; }
+  :root { --blau:#2367ad; --hell:#e6f3fd; --rosa:#d6578f; --verlauf:linear-gradient(135deg,#9fd4f8 0%,#c9dcf7 45%,#f6bcd6 100%); --knopf:linear-gradient(120deg,#2f80c9 0%,#c8558f 100%); --gruen:#1f8a4c; --rot:#c0392b; --grau:#6b7280; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; background:#f5f6f8; color:#1f2937; font-size:17px; }
-  header { background:var(--blau); color:#fff; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; background:#eaf5fd linear-gradient(180deg,#d6ecfb 0%,#e9e6f6 55%,#fbe1ec 100%) fixed; min-height:100vh; color:#1f2937; font-size:17px; }
+  header { background:var(--verlauf); color:#1b2d4a; box-shadow:0 2px 8px rgba(35,103,173,.15); padding:14px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
   header b { font-size:18px; }
-  header button { background:transparent; border:1px solid rgba(255,255,255,.6); color:#fff; padding:6px 10px; border-radius:8px; font-size:14px; }
+  header button { background:rgba(255,255,255,.55); border:1px solid rgba(27,45,74,.35); color:#1b2d4a; padding:6px 10px; border-radius:8px; font-size:14px; }
   main { max-width:640px; margin:0 auto; padding:16px; }
-  .karte { background:#fff; border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .karte { background:#fff; border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 2px 10px rgba(35,103,173,.10); }
   h2 { margin:4px 0 14px; font-size:21px; }
   h3 { margin:0 0 10px; font-size:17px; color:var(--blau); }
   label { display:block; font-weight:600; margin:12px 0 6px; font-size:15px; }
   label .pflicht { color:var(--rot); }
   input, select, textarea { width:100%; font-size:17px; padding:12px; border:1px solid #cfd5dd; border-radius:10px; background:#fff; font-family:inherit; }
   textarea { min-height:80px; }
-  .knopf { display:block; width:100%; padding:15px; font-size:18px; font-weight:700; border:0; border-radius:12px; background:var(--blau); color:#fff; margin-top:16px; }
+  .knopf { display:block; width:100%; padding:15px; font-size:18px; font-weight:700; border:0; border-radius:12px; background:var(--knopf); color:#fff; margin-top:16px; }
   .knopf.zweit { background:#fff; color:var(--blau); border:2px solid var(--blau); }
   .knopf.gruen { background:var(--gruen); }
   .knopf:disabled { opacity:.5; }
   .wahl { display:flex; gap:8px; flex-wrap:wrap; }
   .wahl button { flex:1; min-width:30%; padding:12px 8px; border:2px solid #cfd5dd; background:#fff; border-radius:10px; font-size:16px; }
   .wahl button.an { border-color:var(--blau); background:var(--hell); font-weight:700; color:var(--blau); }
-  .auftrag { border-left:6px solid var(--blau); }
+  .auftrag { border-left:6px solid #5aaee8; }
   .auftrag.unterwegs { border-left-color:#e67e22; }
   .marke { display:inline-block; font-size:13px; padding:3px 8px; border-radius:20px; background:var(--hell); color:var(--blau); font-weight:600; }
   .marke.unterwegs { background:#fdebd8; color:#a85a12; }
@@ -39,7 +39,7 @@
   .foto .info b { display:block; font-size:15px; }
   .foto .vorschau { display:flex; gap:4px; flex-wrap:wrap; margin-top:6px; }
   .foto .vorschau img { width:52px; height:52px; object-fit:cover; border-radius:6px; }
-  .foto label.btn { margin:0; background:var(--blau); color:#fff; padding:10px 12px; border-radius:10px; font-size:15px; white-space:nowrap; }
+  .foto label.btn { margin:0; background:var(--knopf); color:#fff; padding:10px 12px; border-radius:10px; font-size:15px; white-space:nowrap; }
   .foto.ok { border-style:solid; border-color:var(--gruen); background:#f0faf4; }
   .foto input[type=file] { display:none; }
   .zeile { display:flex; gap:10px; } .zeile > div { flex:1; }
