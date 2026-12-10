@@ -328,9 +328,9 @@ function zeigeAbgabe(id) {
     '<div class="karte"><h3>Fahrzeugzustand</h3>' +
     '<label>Kilometerstand <span class="pflicht">*</span></label><input id="km" type="number" inputmode="numeric">' +
     '<label>Sauber oder schmutzig? <span class="pflicht">*</span></label>' + wahl('zustand', ['Sauber', 'Leicht schmutzig', 'Stark schmutzig']) + '</div>' +
-    '<div class="karte"><h3>Getankt oder geladen?</h3>' + wahl('getankt', ['Nein', 'Ja']) +
-    '<div id="tankBox" class="versteckt"><label>Betrag in Euro <span class="pflicht">*</span></label><input id="betrag" inputmode="decimal" placeholder="z. B. 45,90">' +
-    fotoFeld('beleg', 'Foto vom Kassenbeleg', false) + '</div></div>' +
+    '<div class="karte"><h3>Getankt? <span class="klein">(freiwillig)</span></h3>' + wahl('getankt', ['Nein', 'Ja']) +
+    '<div id="tankBox" class="versteckt"><label>Betrag in Euro <span class="klein">(freiwillig)</span></label><input id="betrag" inputmode="decimal" placeholder="z. B. 45,90">' +
+    fotoFeld('beleg', 'Foto vom Kassenbeleg (freiwillig)', false) + '</div></div>' +
     '<div class="karte"><h3>Fotos bei Abgabe</h3>' + pflichtFotos('gb_') + '</div>' +
     '<div class="karte"><h3>Übergabeprotokoll</h3><p class="klein">Bitte das ausgefüllte Papier-Protokoll gut lesbar abfotografieren (alle Seiten).</p>' +
     fotoFeld('protokoll', 'Übergabeprotokoll', true, true) + '</div>' +
@@ -340,7 +340,6 @@ function zeigeAbgabe(id) {
     '<button class="knopf zweit" onclick="zurueck()">Abbrechen</button></div>';
   document.getElementById('getankt').onwahl = function (w) {
     document.getElementById('tankBox').classList.toggle('versteckt', w !== 'Ja');
-    S.fotos.beleg.pflicht = (w === 'Ja');
   };
   window.scrollTo(0, 0);
 }
@@ -352,8 +351,6 @@ function abgabeSenden() {
     if (!wert('km')) throw new Error('Bitte den Kilometerstand eintragen.');
     if (S.aktuell.kmAbholung && Number(wert('km')) < Number(S.aktuell.kmAbholung)) throw new Error('Der Kilometerstand ist kleiner als bei Abholung (' + S.aktuell.kmAbholung + ' km). Bitte prüfen.');
     if (!gewaehlt('zustand')) throw new Error('Bitte angeben, ob das Auto sauber oder schmutzig ist.');
-    if (!gewaehlt('getankt')) throw new Error('Bitte angeben, ob getankt wurde.');
-    if (gewaehlt('getankt') === 'Ja' && !wert('betrag')) throw new Error('Bitte den Betrag fürs Tanken eintragen.');
     fotosPruefen();
   } catch (e) { return fehler(e); }
   if (!confirm('Abgabe jetzt abschließen? Danach bekommt das Büro eine E-Mail.')) return;
