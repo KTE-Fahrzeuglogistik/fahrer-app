@@ -49,6 +49,8 @@
   @keyframes dreh { to { transform:rotate(360deg); } }
   .versteckt { display:none !important; }
   .erfolg { text-align:center; padding:30px 10px; } .erfolg .gross { font-size:60px; }
+  .gross-knopf { font-size:21px; padding:22px 16px; display:flex; align-items:center; justify-content:center; gap:10px; }
+  .anzahl { background:rgba(255,255,255,.9); color:var(--blau); border-radius:20px; font-size:15px; padding:2px 10px; }
   .menue { display:flex; gap:8px; margin:6px 0 4px; } .menue .knopf { margin-top:8px; font-size:16px; padding:13px 8px; }
   .filter { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 10px; } .filter > div { min-width:0; } .filter label { margin-top:8px; }
   .filter input, .filter select { padding:10px; font-size:16px; }
@@ -143,23 +145,14 @@ function zeigeListe() {
     laden(false);
     S.auftraege = r.auftraege; S.namen = r.namen || []; S.rolle = r.rolle || ''; localStorage.setItem('kte_rolle', S.rolle);
     var h = '<h2>Hallo ' + esc(r.name) + '</h2>';
-    function abschnitt(titel, liste) { if (liste.length) { h += '<h3 style="margin-top:20px">' + titel + '</h3>'; liste.forEach(function (a) { h += auftragKarte(a); }); } }
-    function f(status, frei) { return r.auftraege.filter(function (a) { return a.status === status && !!a.frei === frei; }); }
     if (S.rolle === 'Büro') {
       h += '<div class="menue"><button class="knopf" onclick="zeigeAdminListe()">📋 Alle Fahrten</button><button class="knopf" onclick="zeigeMitarbeiter()">👥 Mitarbeiter</button></div>' +
         '<a class="knopf zweit" style="text-align:center;text-decoration:none" target="_blank" href="' + esc(r.tabelle) + '">Auftragsübersicht (Tabelle) öffnen</a>';
     }
-    if (gemeinsam()) {
-      if (!r.auftraege.length) h += '<div class="karte klein">Gerade gibt es keine offenen Abholungen oder Abgaben.</div>';
-      abschnitt('Abgaben (Auto ist unterwegs)', f('unterwegs', false));
-      abschnitt('Abholungen', f('geplant', false));
-    } else {
-      if (!r.auftraege.some(function (a) { return !a.frei; })) h += '<div class="karte klein">Ihnen ist gerade keine Abholung oder Abgabe zugeteilt.</div>';
-      abschnitt('Meine Abgaben', f('unterwegs', false));
-      abschnitt('Meine Abholungen', f('geplant', false));
-      abschnitt('Offene Abgaben (noch kein Fahrer)', f('unterwegs', true));
-      abschnitt('Offene Abholungen (noch kein Fahrer)', f('geplant', true));
-    }
+    function anzahl(status) { var n = r.auftraege.filter(function (a) { return a.status === status; }).length; return n ? '<span class="anzahl">' + n + '</span>' : ''; }
+    h += '<p class="klein" style="margin:0 0 4px">Was möchten Sie machen?</p>' +
+      '<button class="knopf gross-knopf" onclick="zeigeAuswahl(\'geplant\')">🚗 Auto abholen' + anzahl('geplant') + '</button>' +
+      '<button class="knopf gross-knopf gruen" onclick="zeigeAuswahl(\'unterwegs\')">🏁 Auto abgeben' + anzahl('unterwegs') + '</button>';
     if (S.rolle === 'Büro' && r.erledigt && r.erledigt.length) {
       h += '<h3 style="margin-top:20px">Zuletzt übergeben</h3>';
       r.erledigt.forEach(function (a) {
@@ -172,7 +165,6 @@ function zeigeListe() {
           (a.fotos ? '<a class="knopf zweit" style="text-align:center;text-decoration:none;padding:10px;font-size:16px" target="_blank" href="' + esc(a.fotos) + '">Fotos und Protokoll ansehen</a>' : '') + '</div>';
       });
     }
-    h += '<button class="knopf zweit" onclick="zeigeNeu()">+ Fahrt ohne Auftrag starten</button>';
     h += '<button class="knopf zweit" onclick="zeigeListe()">↻ Aktualisieren</button>';
     app.innerHTML = h;
   }).catch(function (e) { laden(false); if (S.token) app.innerHTML = '<div class="karte"><div class="fehler" style="display:block">' + esc(e.message) + '</div><button class="knopf" onclick="zeigeListe()">Nochmal versuchen</button></div>'; });
@@ -369,6 +361,23 @@ function pwSpeichern(i) {
   laden(true, 'Speichern…');
   server('kontoAendern', S.token, k.benutzer, { passwort: pw }).then(function () { laden(false); alert('Passwort gespeichert.'); zeigeMitarbeiter(); }).catch(kontoFehler);
 }
+function zeigeAuswahl(status) {
+  S.aktuell = null;
+  var abholen = status === 'geplant';
+  var liste = S.auftraege.filter(function (a) { return a.status === status; });
+  var h = '<button class="knopf zweit" style="margin-top:0" onclick="zeigeListe()">← Zurück</button>' +
+    '<h2 style="margin-top:16px">' + (abholen ? '🚗 Auto abholen' : '🏁 Auto abgeben') + '</h2>' +
+    '<p class="klein">' + (abholen ? 'Welches Auto holen Sie ab?' : 'Welches Auto geben Sie ab?') + '</p>';
+  function abschnitt(titel, l) { if (l.length) { if (titel) h += '<h3 style="margin-top:16px">' + titel + '</h3>'; l.forEach(function (a) { h += auftragKarte(a); }); } }
+  if (gemeinsam()) abschnitt('', liste);
+  else {
+    abschnitt('Mir zugeteilt', liste.filter(function (a) { return !a.frei; }));
+    abschnitt('Noch kein Fahrer', liste.filter(function (a) { return a.frei; }));
+  }
+  if (!liste.length) h += '<div class="karte klein">' + (abholen ? 'Gerade ist keine Abholung eingetragen.' : 'Gerade ist kein Auto unterwegs.') + '</div>';
+  h += '<button class="knopf zweit" onclick="zeigeNeu(\'' + (abholen ? 'abholung' : 'abgabe') + '\')">+ Auto ist nicht in der Liste</button>';
+  app.innerHTML = h; window.scrollTo(0, 0);
+}
 function gemeinsam() { return S.rolle === 'Team' || S.rolle === 'Büro'; }
 function namensFeld() {
   if (!gemeinsam()) return '';
@@ -389,23 +398,28 @@ function namensWert() {
 function finde(id) { return S.auftraege.filter(function (a) { return a.id === id; })[0]; }
 
 /* ---------- Fahrt ohne Auftrag ---------- */
-function zeigeNeu() {
-  app.innerHTML = '<div class="karte"><h2>Neue Fahrt</h2><p class="klein">Das Büro ergänzt später die Auftragsnummer.</p>' +
+function zeigeNeu(art) {
+  art = art === 'abgabe' ? 'abgabe' : 'abholung'; S.neuArt = art;
+  app.innerHTML = '<div class="karte"><h2>' + (art === 'abgabe' ? 'Auto abgeben (nicht in der Liste)' : 'Auto abholen (nicht in der Liste)') + '</h2><p class="klein">Das Büro ergänzt später die Auftragsnummer.</p>' +
     namensFeld() + '<label>Kennzeichen</label><input id="kz" autocapitalize="characters" placeholder="z. B. M-AB 1234">' +
     '<label>Fahrzeug (Marke/Modell)</label><input id="fz" placeholder="z. B. VW Golf">' +
     '<label>Abholort</label><input id="ao"><label>Abgabeort</label><input id="go">' +
     '<div class="fehler" id="fehler"></div>' +
-    '<button class="knopf" onclick="neuAnlegen()">Weiter zur Abholung</button>' +
+    '<button class="knopf' + (art === 'abgabe' ? ' gruen' : '') + '" onclick="neuAnlegen()">' + (art === 'abgabe' ? 'Weiter zur Abgabe' : 'Weiter zur Abholung') + '</button>' +
     '<button class="knopf zweit" onclick="zeigeListe()">Zurück</button></div>';
 }
 function neuAnlegen() {
   var fahrername;
-  try { fahrername = namensWert(); } catch (e) { return fehler(e); }
+  var art = S.neuArt;
+  try {
+    fahrername = namensWert();
+    if (art === 'abgabe' && !wert('kz')) throw new Error('Bitte das Kennzeichen eintragen.');
+  } catch (e) { return fehler(e); }
   laden(true, 'Fahrt anlegen…');
-  server('neuerAuftrag', S.token, { fahrername: fahrername, kennzeichen: wert('kz'), fahrzeug: wert('fz'), abholort: wert('ao'), abgabeort: wert('go') }).then(function (id) {
+  server('neuerAuftrag', S.token, { art: art, fahrername: fahrername, kennzeichen: wert('kz'), fahrzeug: wert('fz'), abholort: wert('ao'), abgabeort: wert('go') }).then(function (id) {
     laden(false);
-    S.auftraege.push({ id: id, kennzeichen: wert('kz').toUpperCase(), fahrzeug: wert('fz'), abholort: wert('ao'), abgabeort: wert('go'), status: 'geplant' });
-    zeigeAbholung(id);
+    S.auftraege.push({ id: id, kennzeichen: wert('kz').toUpperCase(), fahrzeug: wert('fz'), abholort: wert('ao'), abgabeort: wert('go'), status: art === 'abgabe' ? 'unterwegs' : 'geplant' });
+    if (art === 'abgabe') zeigeAbgabe(id); else zeigeAbholung(id);
   }).catch(fehler);
 }
 
@@ -531,14 +545,14 @@ function abholungSenden() {
     bemerkung: wert('bem')
   }).then(function () {
     laden(false); S.aktuell = null;
-    app.innerHTML = '<div class="karte erfolg"><div class="gross">🚗</div><h2>Abholung gespeichert</h2><p>Gute Fahrt! Bei Ankunft tippt der abgebende Fahrer beim Auftrag auf <b>Fahrzeug abgeben</b>.</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">🚗</div><h2>Abholung gespeichert</h2><p>Gute Fahrt! Am Ziel auf der Startseite <b>Auto abgeben</b> wählen.</p><button class="knopf" onclick="zeigeListe()">Zur Startseite</button></div>';
   }).catch(fehler);
 }
 
 /* ---------- Abgabe ---------- */
 function zeigeAbgabe(id) {
   var a = finde(id); S.aktuell = a; S.fotos = {}; S.offen = 0;
-  app.innerHTML = '<div class="karte"><h2>Abgabe ' + esc(a.kennzeichen) + '</h2><p class="klein">Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') + '</p>' + namensFeld() +
+  app.innerHTML = '<div class="karte"><h2>Abgabe ' + esc(a.kennzeichen) + '</h2>' + (a.abholungZeit ? '<p class="klein">Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') + '</p>' : '<p class="klein">Die Abholung wurde nicht in der App erfasst.</p>') + namensFeld() +
     '<label>Abgabeort</label><input id="go" value="' + esc(a.abgabeort) + '">' +
     '<label>Datum und Uhrzeit der Abgabe <span class="pflicht">*</span></label><input id="zeit" type="datetime-local" value="' + jetztLokal() + '"></div>' +
     '<div class="karte"><h3>Fahrzeugzustand</h3>' +
@@ -579,7 +593,7 @@ function abgabeSenden() {
     zustand: gewaehlt('zustand'), getankt: gewaehlt('getankt') === 'Ja' ? wert('betrag') : '', bemerkung: wert('bem')
   }).then(function (r) {
     laden(false); S.aktuell = null;
-    app.innerHTML = '<div class="karte erfolg"><div class="gross">✅</div><h2>Fertig, danke!</h2><p>Die Abgabe ist gespeichert' + (r && r.gemeldet === false ? '. Bitte kurz im Büro Bescheid geben, die E-Mail ging gerade nicht raus.' : ' und das Büro wurde informiert.') + '</p><button class="knopf" onclick="zeigeListe()">Zu meinen Aufträgen</button></div>';
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">✅</div><h2>Fertig, danke!</h2><p>Die Abgabe ist gespeichert' + (r && r.gemeldet === false ? '. Bitte kurz im Büro Bescheid geben, die E-Mail ging gerade nicht raus.' : ' und das Büro wurde informiert.') + '</p><button class="knopf" onclick="zeigeListe()">Zur Startseite</button></div>';
   }).catch(fehler);
 }
 function kmPruefen() {
