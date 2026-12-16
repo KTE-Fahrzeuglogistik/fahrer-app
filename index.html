@@ -85,7 +85,7 @@ var app = document.getElementById('app');
 
 /* ---------- Server-Aufruf ---------- */
 var DANKE_BILD = 'https://kte-fahrzeuglogistik.github.io/fahrer-app/danke.jpg';
-var APP_VERSION = '12';
+var APP_VERSION = '13';
 var API_URL = 'https://script.google.com/macros/s/AKfycbxUsjcFePaf85K3-tvHBZ8OxqnWgh2ZiysmeYPdXRUrWOsPoaM76dhgxaHNJlkGy5Fa/exec';
 function server(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -212,7 +212,20 @@ function auftragKarte(a) {
     '<div class="klein">Von: ' + esc(a.abholort || '–') + '<br>Nach: ' + esc(a.abgabeort || '–') +
     (a.geplant ? '<br>Geplant: ' + esc(a.geplant) : '') +
     (gemeinsam() && a.status === 'geplant' && a.abholFahrer ? '<br>Eingeplant: ' + esc(a.abholFahrer) : '') +
-    (gemeinsam() && a.status === 'unterwegs' && a.abgabeFahrer ? '<br>Eingeplant für Abgabe: ' + esc(a.abgabeFahrer) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') : '') + '</div>' + (S.rolle === 'Büro' ? zuteilenFeld(a) : '') + knopf + '</div>';
+    (gemeinsam() && a.status === 'unterwegs' && a.abgabeFahrer ? '<br>Eingeplant für Abgabe: ' + esc(a.abgabeFahrer) : '') + (a.abholungZeit ? '<br>Abgeholt: ' + esc(a.abholungZeit) + ' · ' + esc(a.kmAbholung) + ' km' + (a.abholFahrer ? ' · von ' + esc(a.abholFahrer) : '') : '') + '</div>' + (S.rolle === 'Büro' ? zuteilenFeld(a) : '') + knopf +
+    (S.rolle === 'Büro' ? '<button class="klein-knopf rot" style="margin-top:10px" onclick="ausListeEntfernen(\'' + esc(a.id) + '\')">Aus Liste entfernen</button>' : '') + '</div>';
+}
+// Büro: altes Fahrzeug aus der Liste nehmen (bleibt in der Tabelle, Status wird "übergeben")
+function ausListeEntfernen(id) {
+  var a = finde(id); if (!a) return;
+  if (!confirm('Wirklich aus der Liste entfernen?\n\n' + (a.kennzeichen || 'Ohne Kennzeichen') + '\n\nDas Fahrzeug gilt dann als abgegeben. In der Tabelle bleibt alles gespeichert.')) return;
+  var status = a.status;
+  laden(true, 'Entfernen…');
+  server('ausListeEntfernen', S.token, id).then(function () {
+    laden(false);
+    S.auftraege = S.auftraege.filter(function (x) { return x.id !== id; });
+    zeigeAuswahl(status);
+  }).catch(function (e) { laden(false); alert(e.message || e); });
 }
 function zuteilenFeld(a) {
   function auswahl(art, aktuell) {
