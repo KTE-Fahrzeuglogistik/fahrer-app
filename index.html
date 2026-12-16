@@ -455,6 +455,13 @@ function gemeinsam() { return S.rolle === 'Team' || S.rolle === 'Büro'; }
 function namensFeld() {
   if (!gemeinsam()) return '';
   var gemerkt = localStorage.getItem('kte_fahrername') || '';
+  // Team-Zugang ist nur für Aushilfen: Name selbst eintippen, feste Fahrer melden sich mit eigenem Zugang an
+  if (S.rolle === 'Team') {
+    var fest = (S.namen || []).map(function (n) { return n.toLowerCase(); });
+    var g = fest.indexOf(gemerkt.toLowerCase()) >= 0 ? '' : gemerkt;
+    return '<label>Ihr Vor- und Nachname <span class="pflicht">*</span></label><input id="fname" autocomplete="name" placeholder="z. B. Max Muster" value="' + esc(g) + '">' +
+      '<p class="klein">Feste Fahrer melden sich bitte mit ihrem eigenen Zugang an.</p>';
+  }
   if (S.namen && S.namen.length) {
     var anders = !!gemerkt && S.namen.indexOf(gemerkt) < 0;
     return '<label>Wer fährt? <span class="pflicht">*</span></label><select id="fname" onchange="andererName()"><option value="">Bitte Namen wählen</option>' +
@@ -472,7 +479,13 @@ function namensWert() {
     n = wert('fname2').replace(/\s+/g, ' ');
     if (n.length < 2) throw new Error('Bitte Ihren Vor- und Nachnamen eintragen.');
   }
-  if (!n) throw new Error('Bitte auswählen, wer fährt.');
+  if (!n) throw new Error(S.rolle === 'Team' ? 'Bitte Ihren Vor- und Nachnamen eintragen.' : 'Bitte auswählen, wer fährt.');
+  if (S.rolle === 'Team') {
+    n = n.replace(/\s+/g, ' ');
+    if (n.length < 2) throw new Error('Bitte Ihren Vor- und Nachnamen eintragen.');
+    if ((S.namen || []).some(function (x) { return x.toLowerCase() === n.toLowerCase(); }))
+      throw new Error('Dieser Name hat einen eigenen Zugang. Bitte abmelden und mit dem eigenen Zugang anmelden.');
+  }
   localStorage.setItem('kte_fahrername', n);
   return n;
 }
