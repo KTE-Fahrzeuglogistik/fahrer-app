@@ -39,8 +39,14 @@
   .foto .info { flex:1; }
   .foto .info b { display:block; font-size:15px; }
   .foto .vorschau { display:flex; gap:4px; flex-wrap:wrap; margin-top:6px; }
-  .foto .vorschau img { width:52px; height:52px; object-fit:cover; border-radius:6px; }
-  .foto label.btn { margin:0; background:var(--knopf); color:#fff; padding:10px 12px; border-radius:10px; font-size:15px; white-space:nowrap; }
+  .foto .vorschau .bild { position:relative; display:inline-block; }
+  .foto .vorschau img, .foto .vorschau .ersatz { width:56px; height:56px; object-fit:cover; border-radius:6px; display:block; }
+  .foto .vorschau .ersatz { font-size:34px; text-align:center; line-height:56px; background:#eef2f7; }
+  .foto .vorschau .weg { position:absolute; top:-8px; right:-8px; width:26px; height:26px; border-radius:50%; border:2px solid #fff; background:var(--rot); color:#fff; font-size:17px; line-height:20px; padding:0; font-weight:700; }
+  .foto .vorschau { gap:10px; padding-top:8px; }
+  .foto .knoepfe { display:flex; flex-direction:column; gap:6px; }
+  .foto label.btn { margin:0; background:var(--knopf); color:#fff; padding:10px 12px; border-radius:10px; font-size:15px; white-space:nowrap; text-align:center; }
+  .foto label.btn.galerie { background:#fff; color:var(--blau); border:2px solid var(--blau); padding:8px 10px; }
   .foto.ok { border-style:solid; border-color:var(--gruen); background:#f0faf4; }
   .foto input[type=file] { display:none; }
   .zeile { display:flex; gap:10px; } .zeile > div { flex:1; }
@@ -441,7 +447,9 @@ function fotoFeld(key, titel, pflicht, mehrere) {
   S.fotos[key] = { anzahl: 0, pflicht: pflicht, titel: titel };
   return '<div class="foto" id="f_' + key + '"><div class="info"><b>' + esc(titel) + (pflicht ? ' <span style="color:#c0392b">*</span>' : '') + '</b>' +
     '<span class="klein" id="fs_' + key + '">' + (mehrere ? 'Mehrere Fotos möglich' : 'Noch kein Foto') + '</span><div class="vorschau" id="fv_' + key + '"></div></div>' +
-    '<label class="btn" for="fi_' + key + '">📷 Foto</label><input type="file" accept="image/*" id="fi_' + key + '"' + (mehrere ? ' multiple' : '') +
+    '<div class="knoepfe"><label class="btn" for="fk_' + key + '">📷 Kamera</label><label class="btn galerie" for="fi_' + key + '">🖼 Galerie</label></div>' +
+    '<input type="file" accept="image/*" capture="environment" id="fk_' + key + '" onchange="fotosGewaehlt(\'' + key + '\',this)">' +
+    '<input type="file" accept="image/*,.heic,.heif" id="fi_' + key + '"' + (mehrere ? ' multiple' : '') +
     ' onchange="fotosGewaehlt(\'' + key + '\',this)"></div>';
 }
 function fotosGewaehlt(key, input) {
@@ -459,32 +467,68 @@ function fotoSenden(key, datei) {
     status.textContent = 'Wird hochgeladen…';
     return verkleinern(datei).then(function (dataUrl) {
       function senden() { return server('fotoHochladen', S.token, auftrag, f.titel, dataUrl); }
-      return senden().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(senden); }).then(function () {
+      return senden().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(senden); }).then(function (r) {
         f.anzahl++;
-        var img = document.createElement('img'); img.src = dataUrl;
-        var v = document.getElementById('fv_' + key); if (v) v.appendChild(img);
-        var box = document.getElementById('f_' + key); if (box) box.classList.add('ok');
-        status.textContent = '✓ ' + f.anzahl + ' Foto' + (f.anzahl > 1 ? 's' : '') + ' gespeichert';
+        var bild = document.createElement('span'); bild.className = 'bild';
+        var img = document.createElement('img'); img.onerror = function () { img.replaceWith(Object.assign(document.createElement('span'), { textContent: '🖼', className: 'ersatz' })); }; img.src = dataUrl;
+        var weg = document.createElement('button'); weg.type = 'button'; weg.className = 'weg'; weg.textContent = '×'; weg.setAttribute('aria-label', 'Foto löschen');
+        weg.onclick = function () { fotoEntfernen(key, f, bild, r && r.id, auftrag); };
+        bild.appendChild(img); bild.appendChild(weg);
+        var v = document.getElementById('fv_' + key); if (v) v.appendChild(bild);
+        fotoStatus(key, f);
       });
-    }).catch(function (e) { status.textContent = '⚠ Nicht gespeichert: ' + e.message + ' Bitte Foto nochmal aufnehmen.'; });
+    }).catch(function (e) { status.textContent = '⚠ Nicht gespeichert: ' + e.message + ' Bitte nochmal versuchen.'; });
   }).then(function () { if (S.fotos[key] === f) S.offen--; });
 }
+function fotoStatus(key, f) {
+  var status = document.getElementById('fs_' + key), box = document.getElementById('f_' + key);
+  if (box) box.classList.toggle('ok', f.anzahl > 0);
+  if (status) status.textContent = f.anzahl ? '✓ ' + f.anzahl + ' Foto' + (f.anzahl > 1 ? 's' : '') + ' gespeichert' : 'Noch kein Foto';
+}
+// Falsches Foto löschen (× am Vorschaubild)
+function fotoEntfernen(key, f, bild, dateiId, auftrag) {
+  if (!dateiId) return alert('Dieses Foto kann nicht gelöscht werden. Bitte Seite neu laden.');
+  if (!confirm('Dieses Foto löschen?')) return;
+  bild.style.opacity = '.4';
+  server('fotoLoeschen', S.token, auftrag, dateiId).then(function () {
+    bild.remove(); f.anzahl = Math.max(0, f.anzahl - 1); fotoStatus(key, f);
+  }).catch(function (e) { bild.style.opacity = ''; alert('Löschen hat nicht geklappt: ' + e.message); });
+}
+// Foto verkleinern. Klappt das nicht (z. B. HEIC-Fotos aus der Galerie), wird das Original hochgeladen.
 function verkleinern(datei) {
-  return new Promise(function (ok, nein) {
-    var leser = new FileReader();
-    leser.onerror = function () { nein(new Error('Foto konnte nicht gelesen werden')); };
-    leser.onload = function () {
-      var img = new Image();
-      img.onerror = function () { nein(new Error('Bildformat nicht lesbar')); };
-      img.onload = function () {
-        var max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
-        var c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        ok(c.toDataURL('image/jpeg', 0.75));
+  function zeichnen(quelle, b, h) {
+    if (!b || !h) throw new Error('leer');
+    var max = 1600, s = Math.min(1, max / Math.max(b, h));
+    var c = document.createElement('canvas'); c.width = Math.round(b * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(quelle, 0, 0, c.width, c.height);
+    var d = c.toDataURL('image/jpeg', 0.75);
+    if (d.length < 1000) throw new Error('leer');
+    return d;
+  }
+  var versuch = window.createImageBitmap
+    ? Promise.resolve().then(function () { return createImageBitmap(datei, { imageOrientation: 'from-image' }); })
+        .then(function (bild) { var d = zeichnen(bild, bild.width, bild.height); if (bild.close) bild.close(); return d; })
+    : Promise.reject(new Error('alt'));
+  return versuch.catch(function () {
+    return new Promise(function (ok, nein) {
+      var url = URL.createObjectURL(datei), img = new Image();
+      img.onload = function () { try { ok(zeichnen(img, img.naturalWidth, img.naturalHeight)); } catch (e) { nein(e); } URL.revokeObjectURL(url); };
+      img.onerror = function () { URL.revokeObjectURL(url); nein(new Error('Format')); };
+      img.src = url;
+    });
+  }).catch(function () {
+    if (datei.size > 15 * 1024 * 1024) throw new Error('Das Foto ist zu groß (über 15 MB).');
+    return new Promise(function (ok, nein) {
+      var leser = new FileReader();
+      leser.onload = function () {
+        var d = String(leser.result), teile = d.split(',');
+        if (!teile[1]) return nein(new Error('Das Foto ist leer.'));
+        if (d.indexOf('data:image/') !== 0) d = 'data:' + (/\.hei[cf]$/i.test(datei.name || '') ? 'image/heic' : 'image/jpeg') + ';base64,' + teile[1];
+        ok(d);
       };
-      img.src = leser.result;
-    };
-    leser.readAsDataURL(datei);
+      leser.onerror = function () { nein(new Error('Das Foto konnte nicht gelesen werden. Liegt es nur in der Cloud? Dann bitte zuerst aufs Handy herunterladen.')); };
+      leser.readAsDataURL(datei);
+    });
   });
 }
 function fotosPruefen() {
