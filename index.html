@@ -85,6 +85,7 @@ var app = document.getElementById('app');
 
 /* ---------- Server-Aufruf ---------- */
 var DANKE_BILD = 'https://kte-fahrzeuglogistik.github.io/fahrer-app/danke.jpg';
+var APP_VERSION = '12';
 var API_URL = 'https://script.google.com/macros/s/AKfycbxUsjcFePaf85K3-tvHBZ8OxqnWgh2ZiysmeYPdXRUrWOsPoaM76dhgxaHNJlkGy5Fa/exec';
 function server(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -125,8 +126,8 @@ function wert(id) { var el = document.getElementById(id); return el ? el.value.t
 function zeigeAnmeldung() {
   document.getElementById('abmeldenBtn').classList.add('versteckt');
   app.innerHTML = '<div class="karte"><h2>Anmelden</h2>' +
-    '<label>Benutzername</label><input id="ben" autocapitalize="none" autocomplete="username">' +
-    '<label>Passwort</label><input id="pw" type="password" autocomplete="current-password">' +
+    '<label>Benutzername</label><input id="ben" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username">' +
+    '<label>Passwort</label><input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">' +
     '<div class="fehler" id="fehler"></div>' +
     '<button class="knopf" onclick="anmelden()">Anmelden</button></div>';
   document.getElementById('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') anmelden(); });
@@ -149,8 +150,8 @@ function zeigePasswortNeu() {
   app.innerHTML = '<div class="karte"><h2>Eigenes Passwort festlegen</h2>' +
     '<p>Hallo ' + esc(S.name) + '! Sie melden sich zum ersten Mal an. Bitte denken Sie sich jetzt ein eigenes Passwort aus.</p>' +
     '<p class="klein">Mindestens 8 Zeichen. Nur Sie kennen dieses Passwort, auch das Büro sieht es nicht.</p>' +
-    '<label>Neues Passwort</label><input id="pw1" type="password" autocomplete="new-password">' +
-    '<label>Neues Passwort wiederholen</label><input id="pw2" type="password" autocomplete="new-password">' +
+    '<label>Neues Passwort</label><input id="pw1" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false">' +
+    '<label>Neues Passwort wiederholen</label><input id="pw2" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false">' +
     '<label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" onchange="pwZeigen(this.checked)"> Passwort anzeigen</label>' +
     '<div class="fehler" id="fehler"></div>' +
     '<button class="knopf" onclick="passwortSpeichern()">Passwort speichern</button></div>';
@@ -744,6 +745,19 @@ function zurueck() { if (S.offen > 0 && !confirm('Es werden noch Fotos hochgelad
 /* ---------- Start ---------- */
 // Warnen, wenn ein halb ausgefülltes Formular versehentlich verlassen wird
 window.addEventListener('beforeunload', function (e) { if (S.aktuell && document.getElementById('km')) { e.preventDefault(); e.returnValue = ''; } });
+// Neue App-Version automatisch laden (alte Kopien auf dem Handy bleiben sonst manchmal hängen)
+function updatePruefen() {
+  if (typeof fetch === 'undefined' || location.protocol === 'file:') return;
+  fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (v) {
+    v = String(v || '').trim();
+    if (!v || v === APP_VERSION || sessionStorage.getItem('kte_neu_' + v)) return;
+    if (document.getElementById('km') || S.offen > 0) return; // nicht mitten im Formular
+    sessionStorage.setItem('kte_neu_' + v, '1');
+    location.replace(location.pathname + '?v=' + v);
+  }).catch(function () {});
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) updatePruefen(); });
+updatePruefen();
 if (S.token) zeigeListe(); else zeigeAnmeldung();
 </script>
 </body>
