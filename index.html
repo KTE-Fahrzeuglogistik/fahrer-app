@@ -84,12 +84,14 @@ var S = { token: localStorage.getItem('kte_token') || '', name: localStorage.get
 var app = document.getElementById('app');
 
 /* ---------- Server-Aufruf ---------- */
+var DANKE_BILD = 'https://kte-fahrzeuglogistik.github.io/fahrer-app/danke.jpg';
 var API_URL = 'https://script.google.com/macros/s/AKfycbxUsjcFePaf85K3-tvHBZ8OxqnWgh2ZiysmeYPdXRUrWOsPoaM76dhgxaHNJlkGy5Fa/exec';
 function server(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
   function fehlerText(msg) {
     msg = String(msg || 'Unbekannter Fehler');
     if (msg.indexOf('ABGEMELDET') >= 0) { abmeldenLokal(); return 'Bitte neu anmelden.'; }
+    if (msg.indexOf('PASSWORT_NEU') >= 0) { setTimeout(zeigePasswortNeu, 0); return 'Bitte zuerst ein eigenes Passwort festlegen.'; }
     return msg.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '');
   }
   // Innerhalb von Google Apps Script direkt aufrufen, sonst über die Schnittstelle
@@ -136,7 +138,32 @@ function anmelden() {
   server('anmelden', wert('ben'), document.getElementById('pw').value).then(function (r) {
     S.token = r.token; S.name = r.name; S.rolle = r.rolle || ''; localStorage.setItem('kte_rolle', S.rolle);
     localStorage.setItem('kte_token', r.token); localStorage.setItem('kte_name', r.name);
-    zeigeListe();
+    laden(false);
+    if (r.neuesPasswort) zeigePasswortNeu(); else zeigeListe();
+  }).catch(fehler);
+}
+/* ---------- Erstes Anmelden: eigenes Passwort festlegen ---------- */
+function zeigePasswortNeu() {
+  laden(false);
+  document.getElementById('abmeldenBtn').classList.remove('versteckt');
+  app.innerHTML = '<div class="karte"><h2>Eigenes Passwort festlegen</h2>' +
+    '<p>Hallo ' + esc(S.name) + '! Sie melden sich zum ersten Mal an. Bitte denken Sie sich jetzt ein eigenes Passwort aus.</p>' +
+    '<p class="klein">Mindestens 8 Zeichen. Nur Sie kennen dieses Passwort, auch das Büro sieht es nicht.</p>' +
+    '<label>Neues Passwort</label><input id="pw1" type="password" autocomplete="new-password">' +
+    '<label>Neues Passwort wiederholen</label><input id="pw2" type="password" autocomplete="new-password">' +
+    '<label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" onchange="pwZeigen(this.checked)"> Passwort anzeigen</label>' +
+    '<div class="fehler" id="fehler"></div>' +
+    '<button class="knopf" onclick="passwortSpeichern()">Passwort speichern</button></div>';
+}
+function pwZeigen(an) { ['pw1', 'pw2'].forEach(function (id) { document.getElementById(id).type = an ? 'text' : 'password'; }); }
+function passwortSpeichern() {
+  var a = document.getElementById('pw1').value, b = document.getElementById('pw2').value;
+  if (a.length < 8) return fehler(new Error('Das Passwort braucht mindestens 8 Zeichen.'));
+  if (a !== b) return fehler(new Error('Die beiden Passwörter sind nicht gleich.'));
+  laden(true, 'Speichern…');
+  server('passwortAendern', S.token, a).then(function () {
+    laden(false);
+    app.innerHTML = '<div class="karte erfolg"><div class="gross">🔒</div><h2>Passwort gespeichert</h2><p>Ab jetzt melden Sie sich mit Ihrem eigenen Passwort an.</p><button class="knopf" onclick="zeigeListe()">Weiter</button></div>';
   }).catch(fehler);
 }
 function abmeldenLokal() { localStorage.removeItem('kte_token'); localStorage.removeItem('kte_name'); localStorage.removeItem('kte_rolle'); S.token = ''; zeigeAnmeldung(); }
@@ -311,25 +338,46 @@ function zeigeMitarbeiter() {
     var h = '<button class="knopf zweit" style="margin-top:0" onclick="zeigeListe()">← Zurück</button>' +
       '<div class="karte"><h2>Fahrer-Namen</h2><p class="klein">Diese Namen stehen in der Auswahl „Wer fährt?“.</p>';
     r.namen.forEach(function (n, i) {
-      h += '<div class="name-zeile"><span>' + esc(n) + '</span><button class="klein-knopf rot" onclick="nameEntfernen(' + i + ')">Entfernen</button></div>';
+      h += '<div class="name-zeile"><span>' + esc(n) + '</span><span><button class="klein-knopf" onclick="nameUmbenennen(' + i + ')">Ändern</button><button class="klein-knopf rot" onclick="nameEntfernen(' + i + ')">Entfernen</button></span></div>';
     });
     h += '<label>Neuen Fahrer hinzufügen</label><div class="zeile"><div><input id="neuName" placeholder="Vorname"></div>' +
       '<div style="flex:0 0 auto"><button class="klein-knopf" style="margin:0;padding:12px 14px" onclick="nameHinzu()">Hinzufügen</button></div></div>' +
       '<div class="fehler" id="fehler"></div></div>';
-    h += '<div class="karte"><h2>Zugänge</h2><p class="klein">Hier können Sie Zugänge sperren, ein neues Passwort setzen oder alle Handys abmelden. Neue Zugänge legen Sie im Blatt „Mitarbeiter“ der Tabelle an.</p>';
+    h += '<div class="karte"><h2>Zugänge</h2><p class="klein">Hier können Sie Zugänge bearbeiten (Name, Benutzername), sperren, ein neues Start-Passwort setzen oder alle Handys abmelden. Ganz unten legen Sie neue Zugänge an.</p>';
     r.konten.forEach(function (k, i) {
       h += '<div style="border-top:1px solid #e5e9f0;padding:12px 0">' +
         '<b>' + esc(k.name || k.benutzer) + '</b> <span class="marke ' + (k.aktiv ? '' : 'gesperrt') + '">' + (k.aktiv ? 'aktiv' : 'gesperrt') + '</span>' +
+        (k.neu ? ' <span class="marke unterwegs">muss Passwort ändern</span>' : '') +
         '<div class="klein">Benutzername: ' + esc(k.benutzer) + ' · Rolle: ' + esc(k.rolle) + (k.ich ? ' · (Ihr Zugang)' : '') + '</div>' +
         (k.ich ? '' : '<button class="klein-knopf ' + (k.aktiv ? 'rot' : '') + '" onclick="kontoAktiv(' + i + ',' + (!k.aktiv) + ')">' + (k.aktiv ? 'Sperren' : 'Entsperren') + '</button>') +
+        '<button class="klein-knopf" onclick="bearbFeld(' + i + ')">Bearbeiten</button>' +
         '<button class="klein-knopf" onclick="pwFeld(' + i + ')">Neues Passwort</button>' +
         (k.ich ? '' : '<button class="klein-knopf" onclick="kontoAbmelden(' + i + ')">Alle Handys abmelden</button>') +
+        '<div id="be_' + i + '" class="versteckt"><label>Name</label><input id="ben_' + i + '" value="' + esc(k.name) + '">' +
+        '<label>Benutzername (zum Anmelden)</label><input id="bbn_' + i + '" autocapitalize="none" value="' + esc(k.benutzer) + '">' +
+        '<button class="klein-knopf" onclick="bearbSpeichern(' + i + ')">Änderungen speichern</button></div>' +
         '<div id="pw_' + i + '" class="versteckt"><input id="pwi_' + i + '" autocomplete="new-password" placeholder="Neues Passwort (mind. 6 Zeichen)" style="margin-top:8px">' +
         '<button class="klein-knopf" onclick="pwSpeichern(' + i + ')">Passwort speichern</button></div></div>';
     });
-    h += '<div class="fehler" id="fehler2"></div></div>';
+    h += '<div class="fehler" id="fehler2"></div>' +
+      '<div style="border-top:1px solid #e5e9f0;padding-top:12px"><b>Neuen Zugang anlegen</b><p class="klein">Die App erstellt Benutzername und Start-Passwort. Der Fahrer muss beim ersten Anmelden ein eigenes Passwort festlegen.</p>' +
+      '<div class="zeile"><div><input id="neuKonto" placeholder="Vorname"></div><div style="flex:0 0 auto"><button class="klein-knopf" style="margin:0;padding:12px 14px" onclick="kontoNeu()">Anlegen</button></div></div>' +
+      '<div id="neuKontoInfo"></div></div></div>';
     app.innerHTML = h;
+    if (S.neuerZugang) {
+      var k = S.neuerZugang; S.neuerZugang = null;
+      document.getElementById('neuKontoInfo').innerHTML = '<div class="karte" style="background:var(--hell);margin-top:10px"><b>Zugang angelegt für ' + esc(k.name) + '</b>' +
+        '<p>Benutzername: <b>' + esc(k.benutzer) + '</b><br>Start-Passwort: <b style="font-family:monospace;font-size:19px">' + esc(k.passwort) + '</b></p>' +
+        '<p class="klein">Bitte persönlich weitergeben, nicht in eine Gruppe schicken. Das Start-Passwort steht auch in der Tabelle im Blatt „Mitarbeiter“.</p></div>';
+      document.getElementById('neuKontoInfo').scrollIntoView({ block: 'center' });
+    }
   }).catch(adminFehler);
+}
+function kontoNeu() {
+  var n = wert('neuKonto');
+  if (!n) return kontoFehler(new Error('Bitte einen Namen eintragen.'));
+  laden(true, 'Zugang anlegen…');
+  server('kontoAnlegen', S.token, n).then(function (k) { laden(false); S.neuerZugang = k; zeigeMitarbeiter(); }).catch(kontoFehler);
 }
 function namenSpeichern(liste, meldung) {
   laden(true, 'Speichern…');
@@ -359,11 +407,30 @@ function kontoAbmelden(i) {
   laden(true, 'Abmelden…');
   server('kontoAendern', S.token, k.benutzer, { abmelden: true }).then(function (r) { laden(false); alert(r.abgemeldet + ' Handy(s) abgemeldet.'); }).catch(kontoFehler);
 }
+function bearbFeld(i) { document.getElementById('be_' + i).classList.toggle('versteckt'); }
+function bearbSpeichern(i) {
+  var k = S.admin.konten[i], name = wert('ben_' + i), ben = wert('bbn_' + i), d = {};
+  if (name !== k.name) d.name = name;
+  if (ben.toLowerCase() !== k.benutzer.toLowerCase()) d.benutzer = ben;
+  if (!d.name && !d.benutzer) return bearbFeld(i);
+  if (d.benutzer && !confirm('Benutzername ändern? Der Fahrer meldet sich danach mit „' + ben.toLowerCase() + '“ an.')) return;
+  laden(true, 'Speichern…');
+  server('kontoAendern', S.token, k.benutzer, d).then(function () { laden(false); zeigeMitarbeiter(); }).catch(kontoFehler);
+}
+function nameUmbenennen(i) {
+  var alt = S.admin.namen[i], neu = prompt('Neuer Name für „' + alt + '“:', alt);
+  if (neu === null) return; neu = neu.trim();
+  if (!neu || neu === alt) return;
+  if (S.admin.namen.indexOf(neu) >= 0) return fehler(new Error('Diesen Namen gibt es schon.'));
+  laden(true, 'Speichern…');
+  server('fahrerNamenSpeichern', S.token, S.admin.namen.map(function (n, j) { return j === i ? neu : n; }), { alt: alt, neu: neu })
+    .then(function () { laden(false); zeigeMitarbeiter(); }).catch(fehler);
+}
 function pwFeld(i) { document.getElementById('pw_' + i).classList.toggle('versteckt'); }
 function pwSpeichern(i) {
   var k = S.admin.konten[i], pw = document.getElementById('pwi_' + i).value;
   if (pw.length < 6) return kontoFehler(new Error('Das Passwort braucht mindestens 6 Zeichen.'));
-  if (!confirm('Neues Passwort für „' + k.benutzer + '“ speichern?' + (k.ich ? '' : ' Alle Handys mit diesem Zugang werden abgemeldet.'))) return;
+  if (!confirm('Neues Passwort für „' + k.benutzer + '“ speichern?' + (k.ich ? '' : ' Alle Handys mit diesem Zugang werden abgemeldet. Beim nächsten Anmelden muss ein eigenes Passwort festgelegt werden.'))) return;
   laden(true, 'Speichern…');
   server('kontoAendern', S.token, k.benutzer, { passwort: pw }).then(function () { laden(false); alert('Passwort gespeichert.'); zeigeMitarbeiter(); }).catch(kontoFehler);
 }
@@ -637,7 +704,8 @@ function abgabeSenden() {
     zustand: gewaehlt('zustand'), getankt: gewaehlt('getankt') === 'Ja' ? wert('betrag') : '', bemerkung: wert('bem')
   }).then(function (r) {
     laden(false); S.aktuell = null;
-    app.innerHTML = '<div class="karte erfolg"><div class="gross">✅</div><h2>Fertig, danke!</h2><p>Die Abgabe ist gespeichert' + (r && r.gemeldet === false ? '. Bitte kurz im Büro Bescheid geben, die E-Mail ging gerade nicht raus.' : ' und das Büro wurde informiert.') + '</p><button class="knopf" onclick="zeigeListe()">Zur Startseite</button></div>';
+    app.innerHTML = '<div class="karte erfolg"><img src="' + DANKE_BILD + '" alt="Daumen hoch" style="width:100%;max-width:320px;border-radius:16px;display:block;margin:0 auto 12px">' +
+      '<h2>Super, danke! 👍</h2><p><b>Das Fahrzeug ist erfolgreich abgegeben.</b></p><p>Die Abgabe ist gespeichert' + (r && r.gemeldet === false ? '. Bitte kurz im Büro Bescheid geben, die E-Mail ging gerade nicht raus.' : ' und das Büro wurde informiert.') + '</p><button class="knopf" onclick="zeigeListe()">Zur Startseite</button></div>';
   }).catch(fehler);
 }
 function kmPruefen() {
