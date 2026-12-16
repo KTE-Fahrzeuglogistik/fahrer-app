@@ -456,17 +456,30 @@ function namensFeld() {
   if (!gemeinsam()) return '';
   var gemerkt = localStorage.getItem('kte_fahrername') || '';
   if (S.namen && S.namen.length) {
-    return '<label>Wer fährt? <span class="pflicht">*</span></label><select id="fname"><option value="">Bitte Namen wählen</option>' +
-      S.namen.map(function (n) { return '<option' + (n === gemerkt ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>';
+    var anders = !!gemerkt && S.namen.indexOf(gemerkt) < 0;
+    return '<label>Wer fährt? <span class="pflicht">*</span></label><select id="fname" onchange="andererName()"><option value="">Bitte Namen wählen</option>' +
+      S.namen.map(function (n) { return '<option' + (n === gemerkt ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+      '<option value="__andere"' + (anders ? ' selected' : '') + '>Mein Name fehlt (Aushilfe)</option></select>' +
+      '<div id="fname2box"' + (anders ? '' : ' style="display:none"') + '><label>Ihr Vor- und Nachname <span class="pflicht">*</span></label>' +
+      '<input id="fname2" autocomplete="name" placeholder="z. B. Max Muster" value="' + (anders ? esc(gemerkt) : '') + '"></div>';
   }
   return '<label>Ihr Name (Fahrer) <span class="pflicht">*</span></label><input id="fname" autocomplete="name" placeholder="Vor- und Nachname" value="' + esc(gemerkt) + '">';
 }
 function namensWert() {
   if (!gemeinsam()) return '';
   var n = wert('fname');
+  if (n === '__andere') {
+    n = wert('fname2').replace(/\s+/g, ' ');
+    if (n.length < 2) throw new Error('Bitte Ihren Vor- und Nachnamen eintragen.');
+  }
   if (!n) throw new Error('Bitte auswählen, wer fährt.');
   localStorage.setItem('kte_fahrername', n);
   return n;
+}
+function andererName() {
+  var an = document.getElementById('fname').value === '__andere';
+  document.getElementById('fname2box').style.display = an ? '' : 'none';
+  if (an) document.getElementById('fname2').focus();
 }
 function finde(id) { return S.auftraege.filter(function (a) { return a.id === id; })[0]; }
 
